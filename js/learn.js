@@ -615,18 +615,20 @@ views.learn = function (v) {
     var T = ui.tap;
     WS.clear(el);
     add(el, btn('tb start' + (T.running ? ' stop' : ''), T.running ? 'Stop' : 'Start', function () { if (T.running) { stopTap(); draw(); } else startTap(); }),
-      btn('tb', Math.round(T.speed * 100) + '%', function () { var was = T.running; stopTap(); T.speed = T.speed === 1 ? 0.75 : 1; if (was) startTap(); else draw(); }, { 'aria-label': 'Speed' }),
-      btn('tb', T.upbeat ? 'Upbeats on' : 'On the beat', function () { T.upbeat = !T.upbeat; paintTapBar(); }, { 'aria-pressed': T.upbeat ? 'true' : 'false' }),
-      btn('tb', 'Undo', tapUndo, T.hist.length ? {} : { 'aria-disabled': 'true' }));
-    var el2 = main.querySelector('.tapbar2'); WS.clear(el2);
-    add(el2, h('span', { class: 'bars-n' }, btn('tb', '−', function () { if (T.bars > 1) { var cut = (T.bars - 1) * tapTi().units; if (T.list.some(function (x) { return x.at >= cut; })) { toast('The last bar has chords. Undo them or keep the bar.'); return; } T.bars--; T.dirty = true; saveDraft(); draw(); } }, { 'aria-label': 'One bar less' }),
-      h('span', { text: T.bars + ' bars' }), btn('tb', '+', function () { T.bars++; T.dirty = true; saveDraft(); draw(); }, { 'aria-label': 'One bar more' })),
-      btn('tb', T.bpm + ' BPM · tap tempo', tapTempo),
       ready() ? btn('tb accent', 'Bar 1', bar1) : null,
+      btn('tb', 'Undo', tapUndo, T.hist.length ? {} : { 'aria-disabled': 'true' }),
+      btn('tb save' + (T.dirty ? ' on' : ''), T.dirty ? 'Save' : 'Saved', commitTap, { 'aria-label': T.dirty ? 'Save to chart' : 'Saved' }),
+      btn('tb tapmore', '⋯', function () { T.more = !T.more; paintTapBar(); }, { 'aria-label': 'Speed, bars and tempo', 'aria-expanded': T.more ? 'true' : 'false' }));
+    var el2 = main.querySelector('.tapbar2'); WS.clear(el2);
+    el2.classList.toggle('open', !!T.more);
+    add(el2, btn('tb', 'Speed ' + Math.round(T.speed * 100) + '%', function () { var was = T.running; stopTap(); T.speed = T.speed === 1 ? 0.75 : 1; if (was) startTap(); else draw(); }),
+      btn('tb', T.upbeat ? 'Upbeats on' : 'On the beat', function () { T.upbeat = !T.upbeat; paintTapBar(); }, { 'aria-pressed': T.upbeat ? 'true' : 'false' }),
+      h('span', { class: 'bars-n' }, btn('tb', '−', function () { if (T.bars > 1) { var cut = (T.bars - 1) * tapTi().units; if (T.list.some(function (x) { return x.at >= cut; })) { toast('The last bar has chords. Undo them or keep the bar.'); return; } T.bars--; T.dirty = true; saveDraft(); draw(); } }, { 'aria-label': 'One bar less' }),
+        h('span', { text: T.bars + ' bars' }), btn('tb', '+', function () { T.bars++; T.dirty = true; saveDraft(); draw(); }, { 'aria-label': 'One bar more' })),
+      h('span', { class: 'bars-n' }, h('span', { text: T.bpm + ' BPM' }), btn('tb', 'Tap tempo', tapTempo)),
       !T.running && T.list.some(function (x) { return Math.floor(x.at / tapTi().units) === T.sel; }) ? btn('tb', 'Clear bar ' + (T.sel + 1), function () {
         var u = tapTi().units; T.hist.push(T.list); T.list = T.list.filter(function (x) { return Math.floor(x.at / u) !== T.sel; }); T.dirty = true; saveDraft(); paintTapGrid(); paintTapBar();
-      }) : null,
-      btn('tb save' + (T.dirty ? ' on' : ''), T.dirty ? 'Save to chart' : 'Saved', commitTap));
+      }) : null);
   }
   function tapMessage() {
     var T = ui.tap, el = main.querySelector('.tapmsg'); if (!el) return;
@@ -651,8 +653,8 @@ views.learn = function (v) {
         return btn('sec k-' + o.kind + (o.name === T.name ? ' on' : ''), o.name, function () { pickSection(o); draw(); }, { 'aria-pressed': o.name === T.name ? 'true' : 'false' });
       })),
       h('div', { class: 'tapmsg', 'aria-live': 'polite' }),
-      h('div', { class: 'tapgrid' }),
-      h('div', { class: 'tapbar' }), h('div', { class: 'tapbar2' }),
+      h('div', { class: 'tapbar2' }), h('div', { class: 'tapgrid' }),
+      h('div', { class: 'tapbar' }),
       h('div', { class: 'pads tap' }, pads.map(function (p, i) {
         var el = h('button', { type: 'button', class: 'pad' + (i < 4 ? ' ink' : '') }, h('span', { class: 'n', text: p.n }), h('span', { class: 'c', text: p.name }));
         el.addEventListener('pointerdown', function (e) { e.preventDefault(); el.classList.add('lit'); setTimeout(function () { el.classList.remove('lit'); }, 160); padTap(p); });

@@ -183,16 +183,18 @@ svg.up { width: .55em; height: .55em; flex: none; }
 .tbar .beats { position: absolute; left: 6px; right: 6px; bottom: 7px; display: flex; gap: 4px; }
 .tbar .beats i { flex: 1; height: 5px; border-radius: 1px; background: #C9CFDD; }
 .tbar .beats i.on { background: #1A1B35; }
-.tapbar { display: grid; grid-template-columns: 1.5fr .8fr 1.4fr .9fr; gap: 6px; }
-.tapbar .tb { padding: 0 2px; min-width: 0; }
+.tapbar { display: flex; gap: 6px; }
+.tapbar .tb { padding: 0 6px; min-width: 0; flex: 1; }
+.tapbar .tb.start { flex: 1.6; }
+.tapbar .tb.tapmore { flex: 0 0 48px; font-size: 22px; }
 .tb.start { background: var(--on); color: var(--onink); font-size: 18px; }
 .tb.start.stop { background: #B42A6B; color: #FFFFFF; }
 .tb[aria-disabled="true"] { color: var(--faint); }
-.tapbar2 { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tapbar2 { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; order: 1; }
+.tapview > .pads { order: 2; }
 .tapbar2 .tb { min-height: 44px; font-size: 15px; }
 .bars-n { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; white-space: nowrap; }
 .tb.accent { background: #FFC22E; color: #1A1B35; font-weight: 900; }
-.tb.save { margin-left: auto; }
 .tb.save.on { background: var(--acc); color: #FFFFFF; }
 .pads.tap { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .pads.tap .pad { height: 68px; border-radius: 12px; touch-action: none; }
@@ -246,6 +248,31 @@ svg.up { width: .55em; height: .55em; flex: none; }
   .padbar { margin-top: auto; }
   .chip-m { font-size: 16px; }
   .tbar { height: 68px; } .tbar .ch { top: 18px; font-size: 23px; } .tbar .ch.small { font-size: 17px; }
+}
+
+/* iPhone: Tap in has to fit on one screen. Extra controls sit behind the three dots, over the bar grid. */
+.tapmore { display: none; }
+@media (max-width: 599px) {
+  .tapmore { display: inline-flex; }
+  .tapview { position: relative; gap: 5px; }
+  .tapbar2 { display: none; }
+  .tapbar2.open { display: flex; position: absolute; left: 0; right: 0; top: 49px; order: 0; z-index: 5; background: var(--seg); border-radius: 14px; padding: 10px; box-shadow: 0 6px 18px rgba(20,20,50,.25); }
+  .tapbar2.open .tb { background: var(--card); }
+  .learn.tapping .lr-video.nolink, .learn.tapping .lr-video.failed { max-height: 200px; overflow-y: auto; }
+  .learn.tapping .lr-video .lr-msg { padding: 8px 14px; gap: 6px; }
+  .learn.tapping .lr-src { display: none; }
+  .learn.tapping .lr-main { padding: 4px 10px; gap: 5px; }
+  .learn.tapping .lr-video:not(.audio):not(.nolink):not(.failed) { height: 200px; }
+  .learn.tapping .lr-head { padding-bottom: 2px; }
+  .tapsecs { padding: 0; min-height: 44px; }
+  .tapmsg { font-size: 13px; line-height: 16px; height: 16px; min-height: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tapgrid { row-gap: 4px; }
+  .tbar { height: 48px; }
+  .tbar .ch { top: 9px; }
+  .pads.tap { gap: 6px; }
+  .pads.tap .pad { height: 48px; height: clamp(48px, calc((100dvh - 570px) / 3), 72px); gap: 1px; }
+  .pads.tap .pad .n { font-size: 21px; }
+  .pads.tap .pad .c { font-size: 13px; }
 }
 
 /* ---- Stage ---- */
