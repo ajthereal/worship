@@ -405,10 +405,19 @@ function extractLinks(str) {
   return { links: links, rest: rest.replace(/\s+/g, ' ').trim() };
 }
 
+var KNOWN_ARTIST = /^(?:hillsong(?:\s+(?:united|worship|young\s*&?\s*free))?|bethel(?:\s+music)?|elevation(?:\s+worship)?|true\s+worshippers?|sidney\s+mohede|symphony\s+worship|disciples\s+music)$/i;
+function isArtist(x) {
+  x = String(x).trim();
+  return KNOWN_ARTIST.test(x) || /^[A-Z]{3,6}(?:\s+(?:Worship|Music|Youth))?$/.test(x);
+}
+
 // Parse one "Title (singer) E/F" line. Returns item or null when no title.
 function parseSongLine(s) {
-  var singer = '', noteParts = [], only = '', key = '', to = '', parenKey = '';
+  var singer = '', noteParts = [], only = '', key = '', to = '';
   var work = s;
+  // leading "[Singer] Title"
+  var lead = /^\s*\[([^\]\d]{1,30})\]\s*(?=\S)/.exec(work);
+  if (lead) { singer = lead[1].trim(); work = work.slice(lead[0].length); }
   // "/ Reff Only"
   var ro = /\s*[\/\-–|,]*\s*\b(?:reff?|refr?ain|chorus|korus)\s+(?:only|saja|aja)\b\.?/i;
   if (ro.test(work)) { only = 'chorus'; work = work.replace(ro, ' '); }
@@ -434,6 +443,9 @@ function parseSongLine(s) {
     else noteParts.push(p);
   });
   var title = work.replace(/[\s\/\-–|:,.]+$/, '').replace(/^[\s\/\-–|:,.]+/, '').trim();
+  // "Title - NDC": the artist goes to the note, not the title
+  var art = /^(.*\S)\s+[-–]\s+([^-–]+)$/.exec(title);
+  if (art && isArtist(art[2])) { title = art[1].trim(); noteParts.push(art[2].trim()); }
   if (!title) return null;
   if (only) noteParts.push('Chorus only');
   // keep "Chorus only" last, alt title first
@@ -448,6 +460,24 @@ function parseWhatsApp(raw, opts) {
   var lines = String(raw || '').split(/\r?\n/).map(cleanLine);
   var res = { name: '', date: '', items: [], ignored: [] };
   var cur = null, started = false;
+
+  // "Singer - Title": only for a numbered list where most numbered lines have that shape
+  var DASH = /^([^\-–()\[\]]{2,15}?)\s+[-–]\s+(.+)$/;
+  var numbered = [], shaped = 0;
+  String(raw || '').split(/\r?\n/).forEach(function (l, i) {
+    if (!/^\s*[*_~]*\d{1,2}[.)]\s+/.test(l) || /https?:|youtu/i.test(l)) return;
+    numbered.push(i);
+    var m = DASH.exec(lines[i]);
+    if (!m || m[1].trim().split(/\s+/).length > 2) return;
+    var rest = m[2].replace(/\([^)]*\)/g, ' ').replace(KEY_END_RE, '').trim();
+    if (rest && !isArtist(rest) && !/^(?:reff?|chorus)\b/i.test(rest)) shaped++;
+  });
+  if (numbered.length >= 2 && shaped >= 2 && shaped > numbered.length / 2) {
+    numbered.forEach(function (i) {
+      var m = DASH.exec(lines[i]);
+      if (m && m[1].trim().split(/\s+/).length <= 2) lines[i] = '[' + m[1].trim() + '] ' + m[2];
+    });
+  }
 
   function nextNonBlank(i) {
     for (var j = i + 1; j < lines.length; j++) if (lines[j]) return lines[j];
@@ -474,6 +504,14 @@ function parseWhatsApp(raw, opts) {
     var low = L.toLowerCase().replace(/[.!:,]+$/, '').trim();
     if (CUE_MAP[low]) { res.items.push({ t: 'cue', text: CUE_MAP[low], orig: L }); cur = null; started = true; continue; }
     var hasKey = KEY_END_RE.test(L.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim()) || /\(\s*[A-G][#b]?m?(?:\s*[\/→>-]\s*[A-G][#b]?m?)?\s*\)\s*$/.test(L);
+    // "Songlist AM - 27 Dec" / "Songlist DPP, 12 Des 2026"
+    var sl = !started && !res.name && /^song\s*list\b\s*[:\-–]?\s*(.*)$/i.exec(L);
+    if (sl) {
+      var rest0 = sl[1], d0 = findDate(rest0, today);
+      if (d0) { res.date = d0.date; rest0 = rest0.slice(0, d0.index) + ' ' + rest0.slice(d0.index + d0.length); }
+      res.name = rest0.replace(/[\s\-–:,.|]+$/, '').replace(/^[\s\-–:,.|]+/, '').replace(/\s+/g, ' ').trim();
+      continue;
+    }
     if (!started && !res.name && HEADER_RE.test(L) && !hasKey) {
       var nm = L.replace(/^.*?\b(?:berikut\s+)?(?:list|daftar)?\s*(?:lagu|setlist|set\s+list)\b\s*(?:untuk|:)?\s*/i, '');
       if (nm === L) nm = L.replace(/^.*?\bberikut\b\s*/i, '');
@@ -1529,7 +1567,334 @@ function mergeSheetRows(local, remote) {
   return out;
 }
 
+/* ---------- chart model for Learn and Stage: blocks, song map, lift ---------- */
+function prettyChord(x) { return String(x || '').replace(/#/g, '♯').replace(/([A-G])b/g, '$1♭').replace(/b(\d)/g, '♭$1'); }
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+function chordSig(sheet, from, to) {
+  var out = [];
+  for (var i = from; i <= to; i++) { var b = sheet.bars[i]; out.push((b.rep || '') + (b.ch || []).map(function (c) { return c.at + ':' + c.c; }).join(',')); }
+  return out.join('|');
+}
+// Sections with the same mark and the same chords are one block. A mark reused with other chords stays its own block.
+function blocks(sheet) {
+  var out = [], byKey = {}, names = {};
+  if (!sheet || !sheet.bars) return out;
+  sheetSections(sheet).forEach(function (s) {
+    var sig = chordSig(sheet, s.from, s.to);
+    var base = s.mark && s.mark !== '*' ? s.mark : '_' + s.from, key = base, n = 2;
+    while (byKey[key] && byKey[key].sig !== sig) key = base + '~' + (n++);
+    if (byKey[key]) { byKey[key].occ.push({ from: s.from, to: s.to }); return; }
+    var label = s.label && s.label !== 'Section' ? s.label : (s.mark && s.mark !== '*' ? 'Part ' + s.mark : 'Start');
+    var name = label, k = 2;
+    while (names[name]) name = label + ' ' + (k++);
+    names[name] = 1;
+    var b = { key: key, name: name, kind: sectionKind(label), from: s.from, to: s.to, sig: sig, occ: [{ from: s.from, to: s.to }] };
+    byKey[key] = b; out.push(b);
+  });
+  return out;
+}
+function sectionKind(label) {
+  var l = String(label || '').toLowerCase();
+  if (/^pre/.test(l)) return 'pre';
+  if (/^(chorus|reff?|refrain|tag)/.test(l)) return 'chorus';
+  if (/^(verse|bait)/.test(l)) return 'verse';
+  if (/^bridge/.test(l)) return 'bridge';
+  return 'other';
+}
+function shortName(name) {
+  var m = /^(.*?)(?:\s+(\d+))?$/.exec(name), base = m[1], n = m[2] || '';
+  var map = { 'Verse': 'V', 'Chorus': 'C', 'Pre-Chorus': 'Pre', 'Bridge': 'B', 'Interlude': 'Inter', 'Instrumental': 'Instr', 'Outro': 'End', 'Ending': 'End' };
+  if (/^Part /.test(name)) return name.slice(5);
+  return (map[base] || base) + n;
+}
+function keyOfBlock(bl, barIndex) {
+  for (var i = 0; i < bl.length; i++) for (var j = 0; j < bl[i].occ.length; j++) if (barIndex >= bl[i].occ[j].from && barIndex <= bl[i].occ[j].to) return bl[i].key;
+  return null;
+}
+// Sections in order of appearance. A repeat played N times gives N entries.
+function defaultMap(sheet) {
+  var bl = blocks(sheet), secs = sheetSections(sheet), out = [], group = null;
+  secs.forEach(function (s) {
+    var n = { n: keyOfBlock(bl, s.from) }, starts = false, times = 0;
+    for (var i = s.from; i <= s.to; i++) {
+      if (sheet.bars[i].repStart) starts = true;
+      if (sheet.bars[i].repEnd) times = Number(sheet.bars[i].times) || 2;
+    }
+    if (starts && !times) { group = [n]; return; }
+    if (group) group.push(n);
+    if (times) {
+      var seq = group || [n];
+      if (group) group = null;
+      for (var t = 0; t < times; t++) seq.forEach(function (x) { out.push({ n: x.n }); });
+      return;
+    }
+    if (!group) out.push(n);
+  });
+  if (group) group.forEach(function (x) { out.push(x); });
+  return out;
+}
+function cleanMap(map, bl) {
+  if (!Array.isArray(map)) return [];
+  var ok = {}; bl.forEach(function (b) { ok[b.key] = 1; });
+  return map.filter(function (m) { return m && ok[m.n]; }).map(function (m) { return m.up ? { n: m.n, up: true } : { n: m.n }; });
+}
+// The map in force: this service's own, else the song's, else the order of the sheet.
+function songMap(sheet, marks, item) {
+  var bl = blocks(sheet);
+  var m = cleanMap(item && item.map, bl);
+  if (!m.length) m = cleanMap(marks && marks._map, bl);
+  if (!m.length) m = defaultMap(sheet);
+  return m;
+}
+function sheetModulates(sheet) { return !!(sheet && sheet.bars && sheet.bars.some(function (b, i) { return i > 0 && b.key; })); }
+// entries: {n, up, lifted, block}. Only a marked entry lifts, and only when the item has a `to` key.
+function arrange(sheet, marks, item) {
+  var bl = blocks(sheet), by = {}; bl.forEach(function (b) { by[b.key] = b; });
+  var map = songMap(sheet, marks, item);
+  if (item && item.only === 'chorus' && !item.showFull) {
+    var f = map.filter(function (m) { return by[m.n].kind === 'chorus'; });
+    if (f.length) map = f;
+  }
+  var lifted = false, hasUp = false;
+  var entries = map.map(function (m) {
+    var up = !!(m.up && item && item.to);
+    if (up) { lifted = true; hasUp = true; }
+    return { n: m.n, up: up, lifted: lifted, block: by[m.n] };
+  });
+  return { entries: entries, blocks: bl, liftUnknown: !!(item && item.to && !hasUp && !sheetModulates(sheet)) };
+}
+// op: 'again' | 'skip' | 'left' | 'right' | 'lift'. Returns {map, cur}.
+function mapOp(map, i, op) {
+  var m = map.map(function (x) { return x.up ? { n: x.n, up: true } : { n: x.n }; }), cur = i;
+  if (i < 0 || i >= m.length) return { map: m, cur: 0 };
+  if (op === 'again') { m.splice(i + 1, 0, { n: m[i].n }); cur = i + 1; }
+  else if (op === 'skip') {
+    if (m.length < 2) return { map: m, cur: i };
+    var gone = m.splice(i, 1)[0];
+    if (gone.up && m[i]) m[i].up = true;
+    cur = Math.min(i, m.length - 1);
+  } else if (op === 'left' || op === 'right') {
+    var j = i + (op === 'left' ? -1 : 1);
+    if (j < 0 || j >= m.length) return { map: m, cur: i };
+    var t = m[i]; m[i] = m[j]; m[j] = t; cur = j;
+  } else if (op === 'lift') {
+    var was = !!m[i].up;
+    m.forEach(function (x) { delete x.up; });
+    if (!was) m[i].up = true;
+  }
+  return { map: m, cur: cur };
+}
+
+/* ---------- editing blocks. Every change is applied to all occurrences of the block. ---------- */
+var HEAD_ATTRS = ['mark', 'label', 'repStart', 'key', 'time', 'tempo', 'segno'];
+var TAIL_ATTRS = ['repEnd', 'times', 'final', 'double', 'ds', 'coda', 'fine'];
+function moveAttrs(from, to, list) { list.forEach(function (k) { if (from[k] != null && to[k] == null) to[k] = from[k]; delete from[k]; }); }
+// fn(bars) edits one occurrence's bar list in place
+function editBlock(sheet, key, fn) {
+  var b = blocks(sheet).filter(function (x) { return x.key === key; })[0];
+  if (!b) return false;
+  b.occ.slice().reverse().forEach(function (o) {
+    var bars = sheet.bars.slice(o.from, o.to + 1);
+    fn(bars);
+    Array.prototype.splice.apply(sheet.bars, [o.from, o.to - o.from + 1].concat(bars));
+  });
+  if (!sheet.bars.length) sheet.bars = [{ ch: [], ev: [], mark: 'A', label: 'Verse' }];
+  return true;
+}
+function plainBar(b) { var c = { ch: clone(b.ch || []), ev: clone(b.ev || []) }; if (b.rep) c.rep = b.rep; return c; }
+var barOps = {
+  setChord: function (bars, i, at, sym) {
+    var b = bars[i]; if (!b) return;
+    delete b.rep;
+    b.ch = (b.ch || []).filter(function (c) { return c.at !== at; });
+    if (sym) b.ch.push({ at: at, c: normChordSym(sym) });
+    b.ch.sort(function (x, y) { return x.at - y.at; });
+  },
+  add: function (bars, i) {
+    var nb = { ch: [], ev: [] };
+    if (bars[i] && i === bars.length - 1) moveAttrs(bars[i], nb, TAIL_ATTRS);
+    bars.splice(i + 1, 0, nb);
+  },
+  duplicate: function (bars, i) {
+    var nb = plainBar(bars[i]);
+    if (i === bars.length - 1) moveAttrs(bars[i], nb, TAIL_ATTRS);
+    bars.splice(i + 1, 0, nb);
+  },
+  remove: function (bars, i) {
+    var gone = bars.splice(i, 1)[0];
+    if (!gone || !bars.length) return;
+    if (i === 0) moveAttrs(gone, bars[0], HEAD_ATTRS);
+    if (i === bars.length) moveAttrs(gone, bars[i - 1], TAIL_ATTRS);
+  },
+  // make room for one more chord: it lands halfway between this chord and the next one (or the bar end)
+  split: function (bars, i, at, units) {
+    var b = bars[i]; if (!b) return null;
+    delete b.rep;
+    b.ch = b.ch || [];
+    var cur = b.ch.filter(function (c) { return c.at === at; })[0];
+    if (!cur) return null;
+    var next = units; b.ch.forEach(function (c) { if (c.at > at && c.at < next) next = c.at; });
+    var mid = at + Math.ceil((next - at) / 2);
+    if (mid <= at || mid >= next) return null;
+    b.ch.push({ at: mid, c: cur.c });
+    b.ch.sort(function (x, y) { return x.at - y.at; });
+    return mid;
+  }
+};
+function newMark(sheet) {
+  var used = {}; (sheet.bars || []).forEach(function (b) { if (b.mark) used[b.mark] = 1; });
+  for (var c = 65; c < 91; c++) if (!used[String.fromCharCode(c)]) return String.fromCharCode(c);
+  return 'Z';
+}
+function hasChords(sheet) { return !!(sheet && sheet.bars && sheet.bars.some(function (b) { return b.ch && b.ch.length; })); }
+// Adds a section of `n` empty bars at the end. Returns its block key.
+function addSection(sheet, name, n) {
+  if (!hasChords(sheet) && sheet.bars.every(function (b) { return !b.rep && !b.text; })) sheet.bars = [];
+  var mark = newMark(sheet), at = sheet.bars.length;
+  if (at) delete sheet.bars[at - 1].final;
+  for (var i = 0; i < (n || 4); i++) sheet.bars.push({ ch: [], ev: [] });
+  sheet.bars[at].mark = mark; sheet.bars[at].label = name;
+  return mark;
+}
+function renameSection(sheet, key, name) {
+  var b = blocks(sheet).filter(function (x) { return x.key === key; })[0];
+  if (!b) return false;
+  b.occ.forEach(function (o) { var f = sheet.bars[o.from]; if (!f.mark) f.mark = newMark(sheet); f.label = name; });
+  return true;
+}
+function removeSection(sheet, key) { return editBlock(sheet, key, function (bars) { bars.length = 0; }); }
+
+/* ---------- number pads ---------- */
+// [number, semitones above the major tonic, suffix, bass semitones or -1]
+var PAD_DEFS = [['1', 0, '', -1], ['4', 5, '', -1], ['5', 7, '', -1], ['6m', 9, 'm', -1], ['2m', 2, 'm', -1], ['3m', 4, 'm', -1],
+  ['1/3', 0, '', 4], ['5/7', 7, '', 11], ['5sus', 7, 'sus', -1], ['4m', 5, 'm', -1], ['6', 9, '', -1], ['♭7', 10, '', -1]];
+function padsFor(key) {
+  var k = parseKey(key) || parseKey('C'), root = relMajorRoot(k.root, k.minor), flats = usesFlats(key);
+  return PAD_DEFS.map(function (p) {
+    var fl = flats || p[0] === '♭7';
+    var sym = noteName(root + p[1], fl) + p[2] + (p[3] >= 0 ? '/' + noteName(root + p[3], flats) : '');
+    return { n: p[0], sym: sym, name: prettyChord(sym) };
+  });
+}
+// chord qualities offered when a pad is held
+function variantsOf(sym) {
+  var c = chordRoot(sym); if (!c) return [];
+  var r = c.rootName, minor = /^(m|min|-)(?!aj)/.test(c.qual);
+  var list = minor ? ['m', 'm7', 'm9', 'madd9', 'm7b5', 'dim'] : ['', 'maj7', '7', '9', 'sus', 'sus2', '7sus', 'add9', '2', '6', 'dim', 'aug'];
+  return list.map(function (q) { return r + q + (c.bass >= 0 ? '/' + noteName(c.bass, /b/.test(r)) : ''); });
+}
+
+/* ---------- tapping chords in ---------- */
+function unitSec(bpm, bu) { return 60 / (bpm || 90) / (bu || 2); }
+// seconds from bar 1 -> {at: unit in the section, pass} or null when tapped during the lead-in
+function quantizeTap(sec, us, total, bu, upbeat) {
+  var pos = sec / us;
+  if (pos < -0.6) return null;
+  var q = upbeat ? Math.round(pos) : Math.round(pos / bu) * bu;
+  if (q < 0) q = 0;
+  return { at: q % total, pass: Math.floor(q / total) };
+}
+function tapPut(list, at, sym, pass) {
+  return list.filter(function (x) { return x.at !== at; }).concat([{ at: at, sym: sym, pass: pass || 0 }]).sort(function (a, b) { return a.at - b.at; });
+}
+// Chords of one block as tap entries, in the stored key
+function blockTaps(sheet, key) {
+  var b = blocks(sheet).filter(function (x) { return x.key === key; })[0];
+  if (!b) return [];
+  var rs = resolveBars(sheet), out = [], base = 0;
+  for (var i = b.from; i <= b.to; i++) {
+    (sheet.bars[i].ch || []).forEach(function (c) { out.push({ at: base + c.at, sym: c.c }); });
+    base += rs[i].units;
+  }
+  return out;
+}
+// Write tapped chords (stored-key symbols, absolute units) into bars. A chord on the last eighth before a beat is a push.
+function writeTaps(bars, list, ti) {
+  var units = ti.units, bu = ti.bu;
+  function beatEvents() { return defaultEvents(units, bu); }
+  bars.forEach(function (bar, bi) {
+    var base = bi * units, hadPush = (bar.ev || []).some(function (e) { return e.tie && e.d === 1; });
+    delete bar.rep;
+    bar.ch = list.filter(function (x) { return x.at >= base && x.at < base + units; }).map(function (x) { return { at: x.at - base, c: normChordSym(x.sym) }; });
+    if (hadPush) bar.ev = [];
+  });
+  var g = Math.max(1, (ti.sub || 8) / 8); // one eighth in grid units
+  list.forEach(function (x) {
+    var bi = Math.floor(x.at / units), u = x.at % units;
+    if (bi >= bars.length || u % bu !== bu - g || bu <= g) return;
+    var nb = u === units - g ? bars[bi + 1] : bars[bi];
+    if (!nb || list.some(function (y) { return y.at === x.at + g; })) return;
+    var bar = bars[bi];
+    if (!bar.ev || !bar.ev.length) bar.ev = beatEvents();
+    var prev = bar.ev.filter(function (e) { return e.at < u && e.at + e.d > u; })[0];
+    if (prev) prev.d = u - prev.at;
+    bar.ev = bar.ev.filter(function (e) { return e.at !== u; });
+    bar.ev.push({ at: u, d: g, k: 'h', tie: true });
+    bar.ev.sort(function (a, b) { return a.at - b.at; });
+    if (!nb.ev || !nb.ev.length) nb.ev = beatEvents();
+    var at = u === units - g ? 0 : u + g;
+    nb.ev.forEach(function (e) { if (e.at === at) e.k = 'h'; });
+  });
+}
+// Commit a tapped section. key = existing block or null for a new section called `name`. Returns the block key.
+function commitTaps(sheet, key, name, list, nBars) {
+  var b = key && blocks(sheet).filter(function (x) { return x.key === key; })[0];
+  if (!b) key = addSection(sheet, name, nBars);
+  var ti = timeInfo(resolveBars(sheet)[blocks(sheet).filter(function (x) { return x.key === key; })[0].from].time, sheet.sub || 8);
+  editBlock(sheet, key, function (bars) {
+    while (bars.length < nBars) barOps.add(bars, bars.length - 1);
+    while (bars.length > nBars) barOps.remove(bars, bars.length - 1);
+    writeTaps(bars, list, ti);
+  });
+  return blocks(sheet).some(function (x) { return x.key === key; }) ? key : null;
+}
+// Band hits tapped in one bar: comp slashes up to the first hit, then accented hits and rests.
+function hitsToEvents(pos, units, bu) {
+  var hits = pos.filter(function (p, i) { return p >= 0 && p < units && pos.indexOf(p) === i; }).sort(function (a, b) { return a - b; });
+  if (!hits.length) return [];
+  var ev = [], u = 0;
+  while (u < hits[0]) { var d = Math.min(bu - (u % bu), hits[0] - u); ev.push({ at: u, d: d, k: 's' }); u += d; }
+  hits.forEach(function (h, i) {
+    var next = i + 1 < hits.length ? hits[i + 1] : units, end = Math.min(next, h - (h % bu) + bu);
+    ev.push({ at: h, d: end - h, k: 'h', a: '>' });
+    var r = end;
+    while (r < next) { var d2 = Math.min(bu - (r % bu), next - r); ev.push({ at: r, d: d2, k: 'r' }); r += d2; }
+  });
+  return ev;
+}
+function hasHits(bar) { return !!(bar && bar.ev && bar.ev.some(function (e) { return e.k === 'h' && !e.tie || e.k === 'n' || e.k === 'r'; })); }
+
+/* ---------- readiness, source, recording ---------- */
+var SRC_LABEL = { book: 'Official book', checked: 'Checked by you', web: 'Web draft' };
+function sourceOf(marks, notes) {
+  if (marks && typeof marks._src === 'string') return marks._src;
+  if (/Worship Legacy book/i.test(notes || '')) return 'book';
+  if (/Web draft/i.test(notes || '')) return 'web';
+  return '';
+}
+// rows: [{title, chords, chart, loop, run}]
+function nextAction(rows) {
+  var steps = [['tap', function (r) { return !r.chords; }], ['check', function (r) { return !r.chart; }], ['loop', function (r) { return !r.loop; }], ['run', function (r) { return !r.run; }]];
+  for (var s = 0; s < steps.length; s++) for (var i = 0; i < rows.length; i++) if (steps[s][1](rows[i])) return { step: steps[s][0], index: i };
+  return { step: 'ready', index: -1 };
+}
+// Keyboard transpose so that playing in serviceKey sounds in recordingKey, -6..+5
+function keyboardTranspose(recordingKey, serviceKey) {
+  var s = semitoneShift(serviceKey, recordingKey);
+  return s > 5 ? s - 12 : s;
+}
+function snapRate(rates, target) {
+  var list = (rates && rates.length ? rates.slice() : [1]).sort(function (a, b) { return a - b; });
+  var best = list[0];
+  list.forEach(function (r) { if (r <= target + 0.001) best = r; });
+  return best;
+}
+
 var api = {
+  prettyChord: prettyChord, blocks: blocks, sectionKind: sectionKind, shortName: shortName, defaultMap: defaultMap, songMap: songMap, arrange: arrange, mapOp: mapOp,
+  editBlock: editBlock, barOps: barOps, newMark: newMark, hasChords: hasChords, addSection: addSection, renameSection: renameSection, removeSection: removeSection,
+  padsFor: padsFor, variantsOf: variantsOf, unitSec: unitSec, quantizeTap: quantizeTap, tapPut: tapPut, blockTaps: blockTaps, commitTaps: commitTaps,
+  hitsToEvents: hitsToEvents, hasHits: hasHits, SRC_LABEL: SRC_LABEL, sourceOf: sourceOf, nextAction: nextAction, keyboardTranspose: keyboardTranspose, snapRate: snapRate,
   SHARP: SHARP, FLAT: FLAT, SONG_COLS: SONG_COLS, SET_COLS: SET_COLS,
   parseKey: parseKey, usesFlats: usesFlats, flatsForRoot: flatsForRoot, keyLabel: keyLabel, noteName: noteName,
   transposeKeyName: transposeKeyName, semitoneShift: semitoneShift,

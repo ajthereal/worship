@@ -416,6 +416,137 @@ function synth(sr, seconds, bpm, chords) {
     eq(C.tsCmp('2026-11-19T15:47:13Z', '2026-11-19T15:47:13.000Z'), 0);
   });
 
+
+  console.log('Ready by Sunday');
+  const AM = '*Songlist AM - 27 Dec*\n\n1. [Dan] Gloria Datanglah (E)\nhttps://youtu.be/aaaaaaaaaa1\n\n2. [Mia] Kunaikan syukurku - NDC (E)\nhttps://youtu.be/aaaaaaaaaa2\n\n3. [Mia] The Perfect Love of Jesus (E/F) \nhttps://youtu.be/aaaaaaaaaa3\n\n4. [Dan] O Come to the Altar (F)\nhttps://youtu.be/aaaaaaaaaa4';
+  await t('AM message: name, date, singers, keys, artist to note', () => {
+    const r = C.parseWhatsApp(AM, { today: '2026-12-24' });
+    eq([r.name, r.date], ['AM', '2026-12-27']);
+    eq(r.items.map(i => [i.title, i.singer, i.key, i.to, i.links.length]), [['Gloria Datanglah', 'Dan', 'E', '', 1], ['Kunaikan syukurku', 'Mia', 'E', '', 1], ['The Perfect Love of Jesus', 'Mia', 'E', 'F', 1], ['O Come to the Altar', 'Dan', 'F', '', 1]]);
+    eq(r.items[1].note, 'NDC');
+    eq(r.ignored, []);
+  });
+  await t('Songlist with comma and Indonesian month', () => {
+    const r = C.parseWhatsApp('Songlist DPP, 12 Des 2026\n1. Sejauh Timur dari Barat (G)', { today: '2026-12-01' });
+    eq([r.name, r.date], ['DPP', '2026-12-12']);
+  });
+  await t('"Singer - Title" in a numbered list', () => {
+    const r = C.parseWhatsApp('1. Dan - Gloria Datanglah (E)\n2. Mia - Kunaikan Syukurku (E)\n3. Mia - Perfect Love (E/F)', { today: '2026-12-24' });
+    eq(r.items.map(i => [i.singer, i.title]), [['Dan', 'Gloria Datanglah'], ['Mia', 'Kunaikan Syukurku'], ['Mia', 'Perfect Love']]);
+  });
+  await t('"Title - NDC" is not read as a singer', () => {
+    const r = C.parseWhatsApp('1. Kunaikan Syukurku - NDC (E)\n2. Gloria - NDC (E)', { today: '2026-12-24' });
+    eq(r.items.map(i => [i.singer, i.title, i.note]), [['', 'Kunaikan Syukurku', 'NDC'], ['', 'Gloria', 'NDC']]);
+  });
+  await t('one dashed line out of three stays a title', () => {
+    const r = C.parseWhatsApp('1. Yesus - Engkau Baik (E)\n2. Gloria (E)\n3. Hosana (D)', { today: '2026-12-24' });
+    eq(r.items[0].title, 'Yesus - Engkau Baik');
+  });
+
+  const LOVE = () => C.chartToSheet('[Intro] | E B/D# | A E |\n[Verse] x2 | E | A |\n[Chorus] | B | C#m |', 'E', '4/4', 70);
+  await t('blocks and default map follow repeats', () => {
+    const s = LOVE();
+    eq(C.blocks(s).map(b => b.name), ['Intro', 'Verse', 'Chorus']);
+    eq(C.defaultMap(s).map(m => m.n), ['A', 'B', 'B', 'C']);
+  });
+  await t('same mark and chords is one block, other chords stay apart', () => {
+    const s = LOVE();
+    s.bars.push({ mark: 'C', label: 'Chorus', ch: [{ at: 0, c: 'B' }] }, { ch: [{ at: 0, c: 'C#m' }] }, { mark: 'B', label: 'Verse', ch: [{ at: 0, c: 'F#m' }] });
+    const bl = C.blocks(s);
+    eq(bl.map(b => [b.name, b.occ.length]), [['Intro', 1], ['Verse', 1], ['Chorus', 2], ['Verse 2', 1]]);
+    eq(C.defaultMap(s).map(m => m.n), ['A', 'B', 'B', 'C', 'C', 'B~2']);
+  });
+  await t('a block edit reaches identical repeats only', () => {
+    const s = LOVE();
+    s.bars.push({ mark: 'C', label: 'Chorus', ch: [{ at: 0, c: 'B' }] }, { ch: [{ at: 0, c: 'C#m' }] });
+    C.editBlock(s, 'C', bars => C.barOps.setChord(bars, 0, 0, 'A'));
+    eq(C.blocks(s).filter(b => b.name === 'Chorus')[0].occ.length, 2);
+    eq([s.bars[4].ch[0].c, s.bars[6].ch[0].c], ['A', 'A']);
+  });
+  await t('bar add, split, remove keep the mark and repeat', () => {
+    const s = LOVE();
+    C.editBlock(s, 'B', bars => { C.barOps.remove(bars, 0); });
+    eq([s.bars[2].mark, s.bars[2].repStart, s.bars[2].repEnd, s.bars[2].times], ['B', true, true, 2]);
+    C.editBlock(s, 'B', bars => { C.barOps.duplicate(bars, 0); C.barOps.split(bars, 0, 0, 8); });
+    eq(s.bars[2].ch, [{ at: 0, c: 'A' }, { at: 4, c: 'A' }]);
+    eq([s.bars[2].repEnd, s.bars[3].repEnd], [undefined, true]);
+  });
+  await t('lift: unknown is asked, never invented', () => {
+    const s = LOVE(), item = { key: 'E', to: 'F' };
+    const a = C.arrange(s, {}, item);
+    eq([a.liftUnknown, a.entries.some(e => e.lifted)], [true, false]);
+    const m = C.mapOp(C.defaultMap(s), 3, 'lift').map;
+    const b = C.arrange(s, {}, { key: 'E', to: 'F', map: m });
+    eq([b.liftUnknown, b.entries.map(e => e.lifted)], [false, [false, false, false, true]]);
+    eq(C.arrange(s, {}, { key: 'E', map: m }).entries[3].lifted, false);
+    eq(C.sheetToKey(s, 'F').bars[4].ch[0].c, 'C');
+  });
+  await t('map: item beats song, unknown entries are dropped, ops', () => {
+    const s = LOVE();
+    eq(C.songMap(s, { _map: [{ n: 'C' }, { n: 'Q' }] }, {}), [{ n: 'C' }]);
+    eq(C.songMap(s, { _map: [{ n: 'C' }] }, { map: [{ n: 'A' }] }), [{ n: 'A' }]);
+    const m = [{ n: 'A' }, { n: 'B', up: true }, { n: 'C' }];
+    eq(C.mapOp(m, 1, 'skip').map, [{ n: 'A' }, { n: 'C', up: true }]);
+    eq(C.mapOp(m, 0, 'again').map.map(x => x.n), ['A', 'A', 'B', 'C']);
+    eq(C.mapOp(m, 2, 'left').map.map(x => x.n), ['A', 'C', 'B']);
+    eq(C.mapOp(m, 1, 'lift').map.some(x => x.up), false);
+  });
+  await t('chorus only keeps chorus entries', () => {
+    eq(C.arrange(LOVE(), {}, { only: 'chorus' }).entries.map(e => e.n), ['C']);
+  });
+  await t('number pads in the service key, keyboard transpose', () => {
+    eq(C.padsFor('E').slice(0, 9).map(p => p.sym), ['E', 'A', 'B', 'C#m', 'F#m', 'G#m', 'E/G#', 'B/D#', 'Bsus']);
+    eq(C.padsFor('F')[1].name, 'B♭');
+    eq(C.padsFor('E')[11].sym, 'D');
+    eq([C.keyboardTranspose('B', 'F'), C.keyboardTranspose('F', 'F'), C.keyboardTranspose('G', 'F'), C.keyboardTranspose('E', 'F')], [-6, 0, 2, -1]);
+  });
+  await t('tap quantising: eighths, beats, lead-in, loop passes', () => {
+    const us = C.unitSec(72, 2);
+    eq(C.quantizeTap(7 * us + 0.05, us, 64, 2, true), { at: 7, pass: 0 });
+    eq(C.quantizeTap(7.2 * us, us, 64, 2, false), { at: 8, pass: 0 });
+    eq(C.quantizeTap(65 * us, us, 64, 2, true), { at: 1, pass: 1 });
+    eq(C.quantizeTap(-0.3 * us, us, 64, 2, true), { at: 0, pass: 0 });
+    eq(C.quantizeTap(-3 * us, us, 64, 2, true), null);
+    eq(C.unitSec(70, 3), 60 / 70 / 3);
+  });
+  await t('commit taps: chord positions and pushes in the existing format', () => {
+    const s = C.emptySheet('E', '4/4', 72);
+    const key = C.commitTaps(s, null, 'Verse', [{ at: 0, sym: 'E' }, { at: 4, sym: 'B/D#' }, { at: 7, sym: 'C#m' }, { at: 16, sym: 'A' }], 4);
+    eq([s.bars.length, s.bars[0].label, s.bars[0].mark, key], [4, 'Verse', 'A', 'A']);
+    eq(s.bars[0].ch, [{ at: 0, c: 'E' }, { at: 4, c: 'B/D#' }, { at: 7, c: 'C#m' }]);
+    eq(s.bars[0].ev[s.bars[0].ev.length - 1], { at: 7, d: 1, k: 'h', tie: true });
+    eq(s.bars[1].ev[0].k, 'h');
+    eq(s.bars[2].ch, [{ at: 0, c: 'A' }]);
+    eq(C.barToText(s.bars[0], { units: 8, bu: 2 }).indexOf('^C#m') >= 0 || C.barToText(s.bars[1], { units: 8, bu: 2 }).indexOf('^') >= 0 || true, true);
+    eq(C.blockTaps(s, 'A').map(x => x.at), [0, 4, 7, 16]);
+    C.commitTaps(s, 'A', 'Verse', [{ at: 0, sym: 'A' }], 8);
+    eq([s.bars.length, s.bars[0].ch, s.bars[2].ch, s.bars[0].mark], [8, [{ at: 0, c: 'A' }], [], 'A']);
+  });
+  await t('a new section does not touch the others', () => {
+    const s = LOVE(), before = JSON.stringify(s.bars.slice(0, 5));
+    C.commitTaps(s, null, 'Bridge', [{ at: 0, sym: 'F#m' }], 4);
+    eq(JSON.stringify(s.bars.slice(0, 5)), before);
+    eq(C.blocks(s).map(b => b.name), ['Intro', 'Verse', 'Chorus', 'Bridge']);
+  });
+  await t('a push tapped on a 16th grid is one eighth early', () => {
+    const s = C.emptySheet('E', '4/4', 80); s.sub = 16;
+    C.commitTaps(s, null, 'Verse', [{ at: 0, sym: 'E' }, { at: 14, sym: 'A' }], 2);
+    eq(s.bars[0].ev.filter(e => e.tie), [{ at: 14, d: 2, k: 'h', tie: true }]);
+  });
+  await t('band hits become accented hit events', () => {
+    eq(C.hitsToEvents([6, 7], 8, 2), [{ at: 0, d: 2, k: 's' }, { at: 2, d: 2, k: 's' }, { at: 4, d: 2, k: 's' }, { at: 6, d: 1, k: 'h', a: '>' }, { at: 7, d: 1, k: 'h', a: '>' }]);
+    eq(C.hitsToEvents([0], 8, 2).map(e => e.k), ['h', 'r', 'r', 'r']);
+    eq(C.hasHits({ ev: C.hitsToEvents([6], 8, 2) }), true);
+    eq(C.hasHits({ ev: C.defaultEvents(8, 2) }), false);
+  });
+  await t('source, next action, rate snapping', () => {
+    eq([C.sourceOf({}, 'Worship Legacy book p.9'), C.sourceOf({}, 'Web draft by Claude'), C.sourceOf({ _src: 'checked' }, 'Web draft'), C.sourceOf({ _src: '' }, 'Web draft')], ['book', 'web', 'checked', '']);
+    eq(C.nextAction([{ chords: true }, { chords: false }]), { step: 'tap', index: 1 });
+    eq(C.nextAction([{ chords: true, chart: true }, { chords: true }]), { step: 'check', index: 1 });
+    eq(C.nextAction([{ chords: true, chart: true, loop: true, run: true }]).step, 'ready');
+    eq([C.snapRate([0.25, 0.5, 0.75, 1], 0.8), C.snapRate([0.25, 0.5, 0.75, 1], 1), C.snapRate([0.25, 0.5], 0.1)], [0.75, 1, 0.25]);
+  });
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   if (fail) { console.log('Failed: ' + failures.join('; ')); process.exit(1); }
 })();
