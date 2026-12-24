@@ -318,22 +318,38 @@ function commitSet(set, items) {
   if (i < 0) S.sets.push(set); else S.sets[i] = set;
   touch('wsets');
 }
+function setMarks(songId, patch) {
+  var song = songById(songId);
+  if (!song || songId === WDemoId()) return;
+  var m = marksOf(song);
+  Object.keys(patch).forEach(function (k) { if (patch[k] === undefined) delete m[k]; else m[k] = patch[k]; });
+  var next = JSON.stringify(m);
+  if (next === (song.marks || '{}')) return;
+  song.marks = next;
+  commitSong(song);
+}
 function marksOf(song) { try { var o = JSON.parse(song.marks || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
 
 /* lead sheets */
-var demoSheetObj = null;
+var demoSheetObj = null, converted = {};
 function getSheet(songId) {
   if (songId === WDemoId()) { if (!demoSheetObj) demoSheetObj = window.WDemo.sheet(); return demoSheetObj; }
   var e = S.sheets[songId];
   if (e) return e.j;
   var song = songById(songId);
   if (!song) return null;
+  // A converted old text chart stays in memory until it is really edited. Opening a song never writes anything.
   if (song.chart && song.chart.trim() && (!S.conn || S.meta.loaded.wsheets)) {
+    var sig = [song.chart, song.key, song.time, song.bpm].join('\u0001');
+    var c = converted[songId];
+    if (c && c.sig === sig) return c.j;
     var sh = W.chartToSheet(song.chart, song.key, song.time || '4/4', Number(song.bpm) || 0);
-    if (sh && sh.bars.length) { saveSheet(songId, sh); return sh; }
+    if (sh && sh.bars.length) { converted[songId] = { sig: sig, j: sh }; return sh; }
   }
   return null;
 }
+// True when the song has a chart that cannot be shown yet because the Sheet has not been read on this device.
+function sheetPending(songId) { var s = songById(songId); return !!(!S.sheets[songId] && s && S.conn && !S.meta.loaded.wsheets); }
 function saveSheet(songId, sheet) {
   if (songId === WDemoId()) { demoSheetObj = sheet; return; }
   var e = S.sheets[songId];
@@ -350,7 +366,7 @@ function sheetProgress(sheet) {
 Object.assign(WS, {
   TABS: TABS, syncTab: syncTab, syncAll: syncAll, syncPill: syncPill, updateSyncUI: updateSyncUI, pendingAny: pendingAny, anyBusy: anyBusy,
   live: live, songById: songById, setById: setById, demoSet: demoSet, newSongRow: newSongRow, commitSong: commitSong, deleteSong: deleteSong,
-  itemsOf: itemsOf, commitSet: commitSet, marksOf: marksOf, getSheet: getSheet, saveSheet: saveSheet, hasSheet: hasSheet, sheetProgress: sheetProgress,
+  itemsOf: itemsOf, commitSet: commitSet, marksOf: marksOf, setMarks: setMarks, sheetPending: sheetPending, getSheet: getSheet, saveSheet: saveSheet, hasSheet: hasSheet, sheetProgress: sheetProgress,
   touch: touch, apiPost: apiPost, demoId: WDemoId
 });
 })();

@@ -32,7 +32,6 @@ WS.viewTranscribe = function (v) {
     sh = W.emptySheet(song.key || 'C', song.time || '4/4', Number(song.bpm) || 90);
     sh.bars = [E.blankBar(), E.blankBar(), E.blankBar(), E.blankBar()];
     sh.bars[0].mark = 'A'; sh.bars[0].label = 'Intro';
-    WS.saveSheet(song.id, sh);
   }
   var T = {
     song: song, sheet: sh, sel: 0, cell: 0, row: 'chord', hist: E.History(80), loop: null, kind: 'off', speed: 1, playing: false,
