@@ -6,7 +6,7 @@ Chord chart and set list app for AJ (keys player and music director at his churc
 
 - No lyrics, ever. Charts are chords and roadmap only (copyright). Do not add lyrics to charts, notes or examples.
 - All UI text in English, short and plain. No marketing tone, no colon-setup phrases.
-- Plain HTML, CSS and JS. No framework, no build step, no external libraries except the YouTube IFrame API script (loaded only in Practice).
+- Plain HTML, CSS and JS. No framework, no build step, no external libraries except the YouTube IFrame API script (loaded only when a screen with a player opens).
 - Anything that can fail must say why in plain words. Never fail silently.
 - Do the work, do not hand AJ multi-step setup. He is the only user.
 - Tap targets at least 44 px. Respect safe areas. It must work on iPhone portrait and iPad portrait and landscape.
@@ -18,17 +18,22 @@ Plain scripts loaded by `index.html` in this order, all with `?v=N`. No build st
 - `core.js`: pure logic, no DOM. Works as a plain script (`window.WCore`) and in Node. Chords, transposing, Nashville, lead-sheet model, typed-bar parser and serializer, beat grid maths, sheet storage chunking, old chart text parser (kept for migration), WhatsApp parser, YouTube ids, merge-by-id, share encode/decode, FFT and audio analysis.
 - `js/ui.js`: DOM helpers (`h`, `add`, icons, toast, bottom sheet, theme).
 - `js/demo.js`: the local Demo song and Demo set. Never synced.
-- `js/store.js`: state `WS.S`, connection, Apps Script calls, sync engine for `wsongs`, `wsets`, `wsheets`.
+- `js/store.js`: state `WS.S`, connection, Apps Script calls, sync engine for `wsongs`, `wsets`, `wsheets`. `WS.setMarks(songId, patch)` changes one part of `marks`.
 - `js/synth.js`: soft piano and click from partials, no samples.
 - `js/edit.js`: pure editing operations on a lead sheet (cells, chords, band, bars, undo history).
 - `js/notation.js`: VexFlow staves plus our own SVG layer for chord symbols, marks, voltas, dynamics. Also the chord grid fallback.
 - `js/audio.js`: Drive list and download into IndexedDB, peaks, analysis, pitch-shifted copies.
 - `js/pitch-worker.js`: streaming phase vocoder in a Web Worker.
-- `js/app.js`: router, tab bar, Songs, song menu, audio sheet, help, connect, settings.
-- `js/sets.js`: Sets, WhatsApp paste, set view, share link, share view, song mode dispatcher.
+- `js/app.js`: router, song menu, audio sheet, help, connect, settings, new song.
+- `js/sets.js`: All sets, WhatsApp paste, set view, share link, share view, song mode dispatcher.
 - `js/live.js`, `js/transcribe.js`, `js/practice.js` (Practice and Listen), `js/keys.js` (Keys, mic, MIDI), `js/piano.js`.
+- `js/player.js`: YouTube IFrame and audio players behind one interface, with plain error messages.
+- `js/chart.js`: shared chart drawing (key header, bars, blocks, rhythm) and `WS.songCtx` for Learn and Stage.
+- `js/home.js`: Home (next service, "Do this next", progress, the question to ask before rehearsal), More menu, Songs.
+- `js/learn.js`: Learn, one song in three steps (1 Chart, 2 Loop, 3 Run), number pads, Tap in, band hits.
+- `js/stage.js`: Stage, the dark service screen that follows the song map. Buttons, arrow keys and pedals.
 - `vendor/vexflow-bravura.js` (VexFlow 4.2.5, global `Vex`, MIT, license in `vendor/VEXFLOW-LICENSE`).
-- `css/app.css`: all styles. Light "paper" and dark via `data-theme`.
+- `css/app.css`: base styles and the older screens. `css/flow.css`: Home, Songs, Paste, Learn, Stage. Light and dark via `data-theme`; Stage is always black.
 - `sw.js`: service worker. Network-first for `index.html` (4 s timeout, then cache), versioned shell cache for every file above, fonts cached separately, Apps Script calls and audio never cached (audio lives in IndexedDB).
 - `tests/core.test.js`: `node tests/core.test.js`, no dependencies. Run it after any change to `core.js`.
 
@@ -41,10 +46,13 @@ API: `GET url?token=T&name=<tab>` returns `{rows:[...]}` or `{error:'token'|'ser
 Tab `wsongs`, columns: `id, title, artist, key, bpm, time, chart, yt, marks, notes, patch, updated, deleted, audio, audioName, grid`
 - `key` is the key the chart is written in. `time` like `4/4` (text). `yt` is one YouTube link per line, optional label after a space. `marks` is JSON, section name to seconds. `patch` is the keyboard sound. `updated` is ISO. `audio` is a Drive file id (the audio file itself never goes through the Sheet), `audioName` its name, `grid` is the beat grid JSON `{b:[bar start seconds], end}`. `chart` is the old text chart, kept only so old songs migrate into a lead sheet on first open. `deleted` is `1` for a tombstone.
 
+`marks` also holds, beside section name to start seconds: `_src` (`book`, `web`, `checked`, `tapped`), `_ok` (AJ pressed "Chords are right"), `_end` (name to loop end seconds), `_rk` (key of the recording), `_map` (usual song map, list of `{n: blockKey, up?}`). Keys starting with `_` are not sections. Keep unknown ones when writing.
+
 Tab `wsets`, columns: `id, date, name, items, raw, updated, deleted`
 - `date` is `yyyy-mm-dd`. `raw` is the pasted WhatsApp text. `items` is a JSON array:
   - `{t:'song', song:<songId>, title, key:'E', to:'F', alt:'F', note, singer, only:'chorus', trans}`
   - `{t:'cue', text:'Prayer', trans}`
+  - A song item can also hold `map` (the order for this service, `{n, up?}`, `up` = plays in `to`) and `st` (progress `{chart, loop, run, parts}`). Keep them when rewriting `items`.
   - `key` is the key to play in (the chart is transposed from the song key to it). `to` means the song modulates to that key. `alt` is an alternative key. `only:'chorus'` shows only Chorus and Tag. `trans` is a keyboard note into the next item.
 
 Sync rules (do not weaken):
@@ -72,11 +80,11 @@ When you write `wsongs` or `wsets` through the Google Sheets connector:
 ## Claude workflows
 
 1. Screenshot of a WhatsApp song list: parse it like the app does (`Title (singer) KEY` or `KEY1/KEY2`, `/ Reff Only` means `only:'chorus'`, lines like `DOA` become cues such as `Prayer`, up to 2 YouTube links per song). Write a `wsets` row and new `wsongs` stubs (title, key, links, empty chart) with RAW input.
-2. "Transcribe <song>": you cannot listen to YouTube. Write the sheet only from a progression AJ confirms, or from an audio file he uploads to the chat. Chords and roadmap only, no lyrics. Claude cannot write a `wsheets` row by hand easily (it is compressed), so give AJ the typed bars to paste into Transcribe instead.
+2. "Transcribe <song>": you cannot listen to YouTube. Write the chart only from a progression AJ confirms, from an official chart he sends, or from an audio file he uploads to the chat. A draft from a web chart gets `marks._src` `web`, the church book gets `book`. A song without a sheet can carry its draft in `chart`. Chords and roadmap only, no lyrics. Claude cannot write a `wsheets` row by hand easily (it is compressed), so give AJ the typed bars to paste into Full sheet, or a `chart` text for a song that has no sheet yet.
 
 ## Lead sheet
 
-Stored in `wsheets` as JSON, edited in Transcribe, drawn by `js/notation.js`.
+Stored in `wsheets` as JSON, edited in Learn and in Full sheet (`js/transcribe.js`), drawn by `js/notation.js`.
 
 ```
 {v:1, key:'E', mode:'major', time:'4/4', tempo:72, sub:8,
@@ -101,7 +109,7 @@ One token per beat, separated by spaces. Enter goes to the next bar. Many bars c
 
 ### Old text charts
 
-Songs written before the lead sheet have `chart` text (`[Section] | E | B | C#m |` lines, `xN` repeats, `>> F` modulations). `chartToSheet` converts them when the song is first opened. The text is left in the Sheet untouched.
+Songs written before the lead sheet have `chart` text (`[Section] | E | B | C#m |` lines, `xN` repeats, `>> F` modulations). `chartToSheet` converts them in memory when the song is opened. No `wsheets` row is written until the chart is edited. The text is left in the Sheet untouched.
 
 ## Share link
 

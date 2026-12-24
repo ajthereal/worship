@@ -7,20 +7,25 @@ Open: https://ajthereal.github.io/worship/
 ## Every week
 
 1. Copy the song list message from the WhatsApp group.
-2. Sets tab, New from WhatsApp, paste, Read the list.
-3. Check the date, the keys and the links. If a line says E/F, choose Modulates (the song changes key) or Alt key (two options for the singer). Save set.
-4. Open the set and tap Live. Tap the right edge or press the pedal to go to the next song.
+2. Open the app, Paste list (or More, Paste a new list), paste, Read the list, then Save set.
+3. Home shows one "Do this next" card. Follow it until every song is ready.
+4. Each song has three steps. Chart: listen, fix chords with the number pads, press Chords are right. Loop: mark where a part starts and ends, slow it down, press I've got this part. Run: play it through once, press Ready.
+5. No chart yet: Tap in. Play the video, press Bar 1 when the section starts, tap the numbers as the chords change, Save to chart.
+6. If the card says to ask a singer where the key goes up, copy the question and send it.
+7. On Sunday tap Stage.
 
-## Live
+## Stage
 
-- The lead sheet is fitted to the screen. Tap the right edge or press the pedal to turn half a page, then to the next song. Left edge goes back.
-- Bars per line, Size, Chord grid and 1 4 5 are under the sheet. The roadmap strip jumps to a section.
-- A song marked Chorus only shows the Chorus and Tag. Tap Show full for the rest.
+- One screen per song. Next and Back (or the pedal, arrows or Space) walk the song map, then go to the next song.
+- Change the map repeats, skips or moves a part, and marks where the key goes up. It is saved for this service only.
 - The screen stays awake. If it still turns off, set Auto-Lock to Never in Settings.
+- Full sheet opens the older scrolling view with staves.
 
-## Transcribe, Practice, Listen, Keys
+## Full sheet, Practice, Listen, Keys
 
-- Transcribe: type bars (one word per beat, Help shows the syntax), tap a cell in the bar grid, add notes with the piano. With an audio file linked, the waveform has the bar grid on it. Make beat grid finds the bars, Set bar here and Tap bars fix them. Suggest chords is a guess from the sound.
+These are under the three dots in a song.
+
+- Full sheet: type bars (one word per beat, Help shows the syntax), tap a cell in the bar grid, add notes with the piano. With an audio file linked, the waveform has the bar grid on it. Make beat grid finds the bars, Set bar here and Tap bars fix them. Suggest chords is a guess from the sound.
 - Practice: loop a section, slow it down (optionally +5% each loop), play in another key (the chart moves at once, the audio is shifted by a copy made on the phone), count-in and click.
 - Listen: audio only, plays the whole set, keeps playing with the screen locked.
 - Keys: shows the chord the chart wants and what you play, from the mic or a MIDI keyboard. MIDI needs a browser with Web MIDI, such as the Web MIDI Browser app. In Safari use the mic.
@@ -32,7 +37,7 @@ Put one mp3 or m4a per song in the Drive folder "Worship Audio". In a song, More
 
 ## Share with the team
 
-In a set, tap Share. The link opens a read-only page with the order, keys, BPM and the roadmap. No chords, no login. Share a new link after you change the set.
+Home, More, Share with the team. The link opens a read-only page with the order, keys, BPM and the roadmap. No chords, no login. Share a new link after you change the set.
 
 ## Your Google Sheet
 
