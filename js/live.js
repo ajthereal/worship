@@ -124,8 +124,8 @@ WS.viewLive = function (v) {
     if (it.note && !/^chorus only$/i.test(it.note)) add(head.firstChild, h('div', { class: 'lmeta', style: { color: 'var(--hit)' }, text: it.note.replace(/;?\s*chorus only/i, '') }));
     if (!sheetObj || !sheetObj.bars.length) {
       add(inner, h('div', { class: 'card', style: { marginTop: '20px', maxWidth: '520px' } }, h('b', { text: 'No lead sheet yet' }),
-        h('p', { class: 'note', text: song ? 'Open this song in Transcribe to write the chords.' : 'This song is not in the library yet. Add it from the Songs tab.' }),
-        song ? h('button', { class: 'btn pri', text: 'Open in Transcribe', onclick: function () { WS.go({ k: 'song', id: song.id, mode: 'transcribe' }); } }) : null));
+        h('p', { class: 'note', text: song ? 'Open this song in Learn to tap in the chords.' : 'This song is not in the library yet. Add it from the Songs tab.' }),
+        song ? h('button', { class: 'btn pri', text: 'Open in Learn', onclick: function () { WS.openLearn(song.id, v.setId, idx, { tap: true }); } }) : null));
       addTools(null); return;
     }
     var shown = W.sheetToKey(sheetObj, itemKey);

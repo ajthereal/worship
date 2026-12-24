@@ -195,7 +195,7 @@ function render(host, sheet, opts) {
   function text(x, y, str, o) {
     o = o || {};
     var t = el('text', { x: x.toFixed(1), y: y.toFixed(1), fill: o.fill || th.ink, 'font-size': o.size || 12, 'font-weight': o.weight || 500, 'text-anchor': o.anchor || 'start' }, str);
-    t.setAttribute('font-family', o.family || 'Inter, system-ui, sans-serif');
+    t.setAttribute('font-family', o.family || 'Overpass, Helvetica, sans-serif');
     if (o.style) t.setAttribute('font-style', o.style);
     if (o.ls) t.setAttribute('letter-spacing', o.ls);
     (o.layer || textLayer).appendChild(t);
@@ -212,7 +212,7 @@ function render(host, sheet, opts) {
   }
   function chordEl(x, y, sym, fill, sizePx, nashKey) {
     var t = el('text', { x: x.toFixed(1), y: y.toFixed(1), fill: fill || th.ink });
-    t.setAttribute('font-family', "'Inter Tight', Inter, system-ui, sans-serif");
+    t.setAttribute('font-family', "Overpass, system-ui, sans-serif");
     t.setAttribute('font-weight', '600');
     t.setAttribute('font-size', sizePx);
     if (opts.nashville) {
@@ -413,7 +413,7 @@ function render(host, sheet, opts) {
         var bw0 = mk ? sp * 2.8 : 0;
         if (mk) {
           textLayer.appendChild(el('rect', { x: mx, y: my, width: bw0, height: sp * 2.8, rx: 3, fill: 'none', stroke: th.ink, 'stroke-width': 1.6 }));
-          text(mx + bw0 / 2, my + sp * 2.0, mk, { size: sp * 1.95, weight: 700, family: "'Inter Tight', Inter, sans-serif", anchor: 'middle' });
+          text(mx + bw0 / 2, my + sp * 2.0, mk, { size: sp * 1.95, weight: 700, family: "Overpass, sans-serif", anchor: 'middle' });
         }
         if (b.label) text(mx + bw0 + (mk ? 7 : 0), my + sp * 2.0, b.label.toUpperCase(), { size: sp * 1.35, weight: 600, fill: th.mut, ls: '0.06em' });
       }

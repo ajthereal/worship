@@ -17,9 +17,6 @@ function replaceTop(v) { NAV.stack[NAV.stack.length - 1] = v; render(); }
 function onLeave(fn) { NAV.cleanup.push(fn); }
 WS.go = go; WS.back = back; WS.setTab = setTab; WS.cur = cur; WS.replaceTop = replaceTop; WS.onLeave = onLeave;
 
-var TABS = [['sets', 'Sets', 'sets'], ['songs', 'Songs', 'songs'], ['keys', 'Keys', 'keys']];
-var FULL = { song: 1, keys2: 1 };
-
 function render(keepScroll) {
   var app = $('#app');
   NAV.cleanup.splice(0).forEach(function (f) { try { f(); } catch (e) { console.error(e); } });
@@ -35,18 +32,10 @@ function render(keepScroll) {
   WS.clear(app);
   var wrap = h('div', { class: 'view' }, el);
   app.appendChild(wrap);
-  var showTabs = !(v.k === 'song' || v.k === 'paste' || v.k === 'set' || v.k === 'keysong' || v.k === 'share');
-  if (showTabs && NAV.stack.length === 1) app.appendChild(tabbar());
   if (scroll) { var sc = app.querySelector('.scroll'); if (sc) sc.scrollTop = scroll; }
   WS.updateSyncUI();
 }
 WS.render = render;
-
-function tabbar() {
-  return h('nav', { class: 'tabbar', 'aria-label': 'Main' }, TABS.map(function (t) {
-    return h('button', { class: NAV.tab === t[0] ? 'on' : '', type: 'button', onclick: function () { setTab(t[0]); }, html: icon(t[2]) + '<span>' + t[1] + '</span>' });
-  }));
-}
 
 WS.topBar = function (title, o) {
   o = o || {};
@@ -72,7 +61,7 @@ WS.keySelect = function (val, onchange, allowNone) {
 };
 
 /* ---------- song header shared by the four modes ---------- */
-var MODES = [['transcribe', 'Transcribe'], ['practice', 'Practice'], ['listen', 'Listen'], ['live', 'Live']];
+var MODES = [['transcribe', 'Full sheet'], ['practice', 'Practice'], ['listen', 'Listen'], ['live', 'Live']];
 WS.modeSeg = function (cur2, onPick) {
   return h('nav', { class: 'seg modeseg', 'aria-label': 'Mode' }, MODES.map(function (m) {
     return h('button', { type: 'button', class: cur2 === m[0] ? 'on' : '', text: m[1], onclick: function () { onPick(m[0]); } });
@@ -99,45 +88,8 @@ WS.songHeader = function (song, mode, o) {
   return hd;
 };
 
-/* ---------- songs list ---------- */
-var SONGQ = '';
-views.songs = function () {
-  var page = h('div', { class: 'page' });
-  page.appendChild(WS.topBar('Songs', { noBack: true, actions: ib('plus', 'New song', function () { newSong(); }) }));
-  var q = h('input', { type: 'search', placeholder: 'Search songs', value: SONGQ, 'aria-label': 'Search songs' });
-  var list = h('div');
-  function draw() {
-    WS.clear(list);
-    var all = [WS.songById(WS.demoId())].concat(WS.live(S.songs).slice().sort(function (a, b) { return a.title.localeCompare(b.title); }));
-    var t = SONGQ.trim().toLowerCase();
-    var songs = all.filter(function (s) { return !t || s.title.toLowerCase().indexOf(t) >= 0 || (s.artist || '').toLowerCase().indexOf(t) >= 0; });
-    if (!songs.length) add(list, h('p', { class: 'note', text: t ? 'No song matches.' : 'No songs yet. Tap + to add one.' }));
-    songs.forEach(function (s) { list.appendChild(songRow(s)); });
-  }
-  q.addEventListener('input', function () { SONGQ = q.value; draw(); });
-  add(page, h('div', { style: { margin: '6px 0 4px' } }, q), list);
-  draw();
-  var off = WS.on('data', function () { draw(); });
-  var off2 = WS.on('audio', function () { draw(); });
-  onLeave(off); onLeave(off2);
-  return h('div', { class: 'scroll' }, page);
-};
-function songRow(s) {
-  var sh = WS.getSheet(s.id), pr = WS.sheetProgress(sh);
-  var st = WS.Audio.state(s.audio);
-  var parts = [];
-  if (s.artist) parts.push(s.artist);
-  parts.push(s.key ? s.key : 'No key');
-  if (s.bpm) parts.push(s.bpm + ' BPM');
-  var tags = [];
-  if (s.id === WS.demoId()) tags.push(h('span', { class: 'tag demo', text: 'Demo song' }));
-  if (pr.total) tags.push(h('span', { class: 'tag' + (pr.done === pr.total ? ' ok' : ''), text: pr.done + ' of ' + pr.total + ' bars' }));
-  else tags.push(h('span', { class: 'tag', text: 'No lead sheet' }));
-  if (s.audio) tags.push(h('span', { class: 'tag' + (st === 'device' ? ' ok' : ''), text: st === 'device' ? 'On this device' : 'Audio in Drive' }));
-  else tags.push(h('span', { class: 'tag', text: 'No audio' }));
-  return h('button', { class: 'li', type: 'button', onclick: function () { go({ k: 'song', id: s.id, mode: WS.lsGet('ws-lastmode', 'transcribe') === 'live' ? 'practice' : 'transcribe' }); } },
-    h('div', { class: 'm' }, h('b', { text: s.title }), h('small', { text: parts.join(' · ') }), h('div', { class: 'row', style: { gap: '4px', marginTop: '5px', flexWrap: 'wrap' } }, tags)));
-}
+/* ---------- new and edited songs ---------- */
+WS.newSong = newSong;
 function newSong() {
   var s = WS.newSongRow({ title: '', key: 'C', bpm: '90' });
   var fields = songFields(s, true);
@@ -146,7 +98,7 @@ function newSong() {
     h('button', { class: 'btn pri grow', text: 'Add song', onclick: function () {
       fields.read();
       if (!s.title.trim()) { toast('Give the song a title first.'); return; }
-      WS.commitSong(s); sh.close(); go({ k: 'song', id: s.id, mode: 'transcribe' });
+      WS.commitSong(s); sh.close(); WS.openLearn(s.id, null, null, { tap: true });
     } })
   )]);
 }

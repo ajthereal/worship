@@ -1,18 +1,19 @@
-/* Worship. Light "paper" theme and a dark theme. Colours follow the approved mockup. */
+/* Worship. One set of tokens for every screen. Colours follow the approved mockups (css/flow.css has the new screens). */
 :root {
-  --bg: #FBFAF7; --ink: #16181D; --mut: #5E626B; --faint: #8A8E97; --line: #E4E1D9; --card: #FFFFFF; --card2: #F5F3EE;
-  --acc: #2348D8; --accs: #E9EEFD; --acc2: #DCE4FC; --hit: #B5470B; --hits: #FBEDE4; --seg: #EFEDE7;
-  --ok: #2F9E5B; --okink: #23824A; --bad: #C0392B; --on: #16181D; --onink: #FFFFFF; --wave: #2C2F37;
-  --key-w: #FFFFFF; --key-b: #1E2026; --shadow: 0 1px 2px rgba(20,20,20,.05);
+  --bg: #EDF0F6; --ink: #1A1B35; --mut: #565B76; --faint: #8A90A8; --line: #D0D6E3; --card: #FFFFFF; --card2: #E4E8F1;
+  --acc: #2456C7; --accs: #DFE7FA; --acc2: #C9D8FA; --hit: #9C245C; --hits: #F8E4EE; --seg: #DCE1EC;
+  --ok: #1F8A5B; --okink: #17704A; --bad: #B3261E; --on: #1A1B35; --onink: #FFFFFF; --wave: #2E3050;
+  --key-w: #FFFFFF; --key-b: #1A1B35; --shadow: 0 1px 2px rgba(20,20,40,.05);
+  --verse: #2456C7; --chorus: #FFC22E; --bridge: #B42A6B; --other: #59617A; --pre: #0B6E63; --push: #B42A6B;
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
-  --sans: Inter, -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
-  --tight: "Inter Tight", Inter, -apple-system, system-ui, sans-serif;
+  --sans: Overpass, "Helvetica Neue", Arial, sans-serif;
+  --tight: Overpass, "Helvetica Neue", Arial, sans-serif;
 }
 [data-theme="dark"] {
-  --bg: #0C0D10; --ink: #F3F1EC; --mut: #A3A7AF; --faint: #7B7F88; --line: #24262C; --card: #15171C; --card2: #1A1C21;
-  --acc: #8EAEFF; --accs: rgba(142,174,255,.14); --acc2: rgba(142,174,255,.26); --hit: #FFB86B; --hits: rgba(255,184,107,.13); --seg: #1A1C21;
-  --ok: #4CC47C; --okink: #5BD38A; --bad: #FF8A7A; --on: #F3F1EC; --onink: #16181D; --wave: #C9CCD3;
-  --key-w: #ECEAE4; --key-b: #1B1D23; --shadow: none;
+  --bg: #0E0F1C; --ink: #F2F3F8; --mut: #B0B5CA; --faint: #858AA3; --line: #2A2C48; --card: #181A30; --card2: #1F2140;
+  --acc: #8FAEFF; --accs: rgba(143,174,255,.16); --acc2: rgba(143,174,255,.3); --hit: #FF8FC0; --hits: rgba(255,143,192,.14); --seg: #23253F;
+  --ok: #4CC47C; --okink: #5BD38A; --bad: #FF8A7A; --on: #F2F3F8; --onink: #12132A; --wave: #C9CCE0; --push: #FF8FC0;
+  --key-w: #ECEDF4; --key-b: #1B1D33; --shadow: none;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
@@ -77,10 +78,6 @@ h2.sec { font: 600 12px var(--sans); letter-spacing: .06em; text-transform: uppe
 .tag.ok { background: var(--accs); color: var(--acc); } .tag.hit { background: var(--hits); color: var(--hit); } .tag.demo { background: var(--hits); color: var(--hit); }
 
 /* tab bar */
-.tabbar { display: flex; border-top: 1px solid var(--line); background: var(--bg); padding-bottom: var(--safe-b); flex: none; }
-.tabbar button { flex: 1; height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 600; color: var(--mut); }
-.tabbar button.on { color: var(--ink); }
-.tabbar button.on .i { stroke: var(--acc); }
 
 /* forms */
 input[type=text], input[type=search], input[type=number], input[type=date], select, textarea { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 16px; }
@@ -311,7 +308,7 @@ input[type=range] { width: 100%; height: 44px; accent-color: var(--acc); }
 .vfhost svg text { user-select: none; -webkit-user-select: none; }
 .hl-demo { padding: 8px 12px; background: var(--hits); color: var(--hit); border-radius: 10px; font-size: 13px; font-weight: 600; }
 @media (max-width: 520px) { .qual { grid-template-columns: repeat(4, 1fr); } .shead .modeseg { order: 5; width: 100%; } }
-@media print { .tabbar { display: none; } }
+@media print { .mainnav { display: none; } }
 
 @media (max-width: 999px) { .live:not(.phone) .rail { width: 190px; } }
 .tr.narrow .piano { height: 84px; } .tr.narrow .pk.w { height: 84px; } .tr.narrow .pk.b { height: 52px; }

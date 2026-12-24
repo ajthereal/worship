@@ -107,7 +107,7 @@ function lsSet(k, v) {
 }
 function applyTheme(name) {
   document.documentElement.setAttribute('data-theme', name);
-  var m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', name === 'dark' ? '#0C0D10' : '#FBFAF7');
+  var m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', name === 'dark' ? '#0E0F1C' : '#EDF0F6');
 }
 function baseTheme() { return lsGet('ws-theme', 'light'); }
 function liveTheme() { return lsGet('ws-live-theme', null) || (baseTheme() === 'dark' ? 'dark' : 'dark'); }

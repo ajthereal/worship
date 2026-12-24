@@ -15,9 +15,9 @@ function setCard(set) {
       h('small', { text: songs + (songs === 1 ? ' song' : ' songs') + (cues ? ' · ' + cues + (cues === 1 ? ' cue' : ' cues') : '') })),
     set.id === 'demo-set' ? h('span', { class: 'tag demo', text: 'Demo' }) : null);
 }
-views.sets = function () {
+views.allsets = function () {
   var page = h('div', { class: 'page' });
-  page.appendChild(WS.topBar('Sets', { noBack: true, actions: ib('gear', 'Settings', function () { WS.settingsSheet(); }) }));
+  page.appendChild(WS.topBar('All sets'));
   page.appendChild(h('button', { class: 'btn pri block', style: { minHeight: '56px', fontSize: '17px', margin: '6px 0 4px' }, type: 'button', onclick: function () { PASTE = null; go({ k: 'paste', fresh: true }); }, html: icon('plus') + '<span>New from WhatsApp</span>' }));
   var sets = live(S.sets), today = W.todayISO();
   var up = sets.filter(function (s) { return !s.date || s.date >= today; }).sort(function (a, b) { return (a.date || '9999') < (b.date || '9999') ? -1 : 1; });
@@ -57,7 +57,7 @@ views.paste = function (v) {
       PASTE.text = ta.value;
       var res = W.parseWhatsApp(PASTE.text, { today: W.todayISO() });
       if (!res.items.length) { toast('No songs found in that text. Check it is the song list.'); return; }
-      PASTE.draft = makeDraft(res);
+      PASTE.draft = makeDraft(res); PASTE.fix = false;
       render();
     } });
     read.disabled = !ta.value.trim();
@@ -73,8 +73,45 @@ views.paste = function (v) {
     page.appendChild(row);
     return h('div', { class: 'scroll' }, page);
   }
-  return h('div', { class: 'scroll' }, pasteDraftView(page));
+  return h('div', { class: 'scroll' }, PASTE.fix ? pasteDraftView(page) : pasteSummary());
 };
+
+function statusOfPaste(it) {
+  var m = it.useMatch && it.match, sh = m && WS.getSheet(m.id);
+  if (!m || !W.hasChords(sh)) {
+    if (m && WS.sheetPending(m.id)) return { cls: 'draft', text: 'In your library. Its chart is still loading.' };
+    return { cls: '', text: 'No chart yet. Tap it in, or wait for the chord finder.' };
+  }
+  var src = W.sourceOf(WS.marksOf(m), m.notes);
+  var moved = it.key && m.key && W.semitoneShift(m.key, it.key) ? ', moved from ' + W.prettyChord(m.key) + ' to ' + W.prettyChord(it.key) : '';
+  if (src === 'book') return { cls: 'draft', text: 'Official book' + moved };
+  if (src === 'web') return { cls: 'draft', text: 'Draft chart' + moved };
+  return { cls: 'done', text: 'In your library' + moved };
+}
+function pasteSummary() {
+  var D = PASTE.draft, page = h('div', { class: 'home paste' }), n = 0;
+  add(page, h('div', { class: 'hbar' }, ib('back', 'Back to the text', function () { PASTE.draft = null; render(); })),
+    h('header', { class: 'phead' }, h('div', { class: 'k', text: 'From your WhatsApp message' }), h('h1', { text: D.name }), h('div', { class: 'd', text: [WS.weekday(D), WS.longDate(D.date)].filter(Boolean).join(' ') })));
+  var ol = h('ol', { class: 'plist' });
+  D.items.forEach(function (it) {
+    if (it.t === 'cue') { add(ol, h('li', { class: 'cuerow', text: it.text })); return; }
+    n++;
+    var st = statusOfPaste(it);
+    add(ol, h('li', null, h('div', { class: 'n', text: String(n) }),
+      h('div', { class: 'm' }, h('div', { class: 't', text: it.title }),
+        it.singer ? h('div', { class: 's', text: it.singer + ' sings' }) : null,
+        it.note ? h('div', { class: 's', text: it.note }) : null,
+        h('div', { class: 'st' }, h('i', { class: st.cls }), h('span', { text: st.text })),
+        it.warn ? h('div', { class: 'err', text: it.warn + '. Tap Fix something first to set it.' }) : null,
+        it.links.some(function (l) { return !l.valid; }) ? h('div', { class: 'err', text: 'One link is not a working YouTube link.' }) : null),
+      WS.keyHead(it.key, it.keyMode !== 'alt' ? it.to : '')));
+  });
+  add(page, ol);
+  if (D.ignored && D.ignored.length) add(page, h('p', { class: 'note', text: 'Skipped lines: ' + D.ignored.join(' · ') }));
+  add(page, h('div', { class: 'pfoot' }, h('button', { type: 'button', class: 'big-btn', text: 'Save set', onclick: function () { savePasteDraft(); } }),
+    h('button', { type: 'button', class: 'link', text: 'Fix something first', onclick: function () { PASTE.fix = true; render(); } })));
+  return page;
+}
 
 function makeDraft(res) {
   var lib = live(S.songs);
@@ -97,6 +134,7 @@ function pasteDraftView(page) {
   if (D.ignored && D.ignored.length) page.appendChild(h('p', { class: 'note', text: 'Skipped lines: ' + D.ignored.join(' · ') }));
   page.appendChild(h('div', { class: 'row', style: { marginTop: '16px' } },
     h('button', { class: 'btn grow', text: 'Back to text', onclick: function () { PASTE.draft = null; render(); } }),
+    h('button', { class: 'btn grow', text: 'Short list', onclick: function () { PASTE.fix = false; render(); } }),
     h('button', { class: 'btn pri grow', text: 'Save set', onclick: function () { savePasteDraft(); } })));
   return page;
 }
@@ -137,8 +175,18 @@ function pasteRow(D, it, idx) {
   } else card.appendChild(h('div', { style: { marginTop: '8px' } }, h('span', { class: 'tag', text: 'New song' })));
   return card;
 }
-function savePasteDraft() {
+function savePasteDraft(choice) {
   var D = PASTE.draft, items = [], newSongs = 0;
+  var nm = (D.name || 'Service').trim();
+  var same = live(S.sets).filter(function (x) { return x.date === D.date && W.normTitle(x.name) === W.normTitle(nm); })[0];
+  if (same && !choice) {
+    var q = sheet([h('h3', { text: 'You already have ' + nm + ' on ' + WS.longDate(D.date) }),
+      h('p', { class: 'note', text: 'Update it with this list? Your progress, song maps and keyboard notes stay. Or keep it and save a second set.' }),
+      h('button', { class: 'btn pri block', text: 'Update that set', onclick: function () { q.close(); savePasteDraft('update'); } }),
+      h('button', { class: 'btn block', text: 'Save a second set', onclick: function () { q.close(); savePasteDraft('new'); } }),
+      h('button', { class: 'btn ghost block', text: 'Cancel', onclick: function () { q.close(); } })]);
+    return;
+  }
   D.items.forEach(function (it) {
     if (it.t === 'cue') { if (it.text.trim()) items.push({ t: 'cue', text: it.text.trim() }); return; }
     if (!it.title.trim()) return;
@@ -161,11 +209,32 @@ function savePasteDraft() {
     items.push(item);
   });
   if (!items.length) { toast('Nothing to save yet.'); return; }
-  var set = W.normRow({ id: W.uid(), date: D.date, name: (D.name || 'Service').trim(), items: JSON.stringify(items), raw: PASTE.text, updated: W.nowISO() }, W.SET_COLS);
-  commitSet(set);
+  var set;
+  if (same && choice === 'update') {
+    var old = itemsOf(same), used = [];
+    items = items.map(function (it) {
+      var prev = old.filter(function (o) { return o.t === it.t && used.indexOf(o) < 0 && (it.t === 'song' ? o.song === it.song : o.text === it.text); })[0];
+      if (!prev) return it;
+      used.push(prev);
+      var next = Object.assign({}, prev, it);
+      if (it.t === 'song') {
+        ['note', 'singer', 'trans'].forEach(function (k) { if (!it[k] && prev[k]) next[k] = prev[k]; });
+        if (!it.to) delete next.to;
+        if (!it.alt) delete next.alt;
+        if (prev.st && (prev.key !== it.key || (prev.to || '') !== (it.to || ''))) next.st = { chart: prev.st.chart };
+      } else if (prev.trans) next.trans = prev.trans;
+      return next;
+    });
+    set = same; set.raw = PASTE.text;
+    commitSet(set, items);
+  } else {
+    set = W.normRow({ id: W.uid(), date: D.date, name: nm, items: JSON.stringify(items), raw: PASTE.text, updated: W.nowISO() }, W.SET_COLS);
+    commitSet(set);
+  }
   PASTE = null;
-  WS.NAV.stack.pop();
-  go({ k: 'set', id: set.id });
+  WS.NAV.tab = 'sets'; WS.NAV.stack = [{ k: 'sets' }];
+  if (WS.homeSet().set && WS.homeSet().set.id === set.id) render();
+  else go({ k: 'set', id: set.id });
   toast('Saved' + (newSongs ? '. ' + newSongs + (newSongs === 1 ? ' new song added to the library' : ' new songs added to the library') : ''));
 }
 
@@ -183,7 +252,7 @@ views.set = function (v) {
     isDemo ? null : ib('edit', 'Edit name and date', function () { editSetMeta(set); })));
   var hasAny = items.some(function (i) { return i.t === 'song'; });
   page.appendChild(h('div', { class: 'row', style: { margin: '8px 0 6px' } },
-    h('button', { class: 'btn pri grow', style: { minHeight: '52px' }, text: 'Live', disabled: hasAny ? null : true, onclick: function () { go({ k: 'song', mode: 'live', setId: set.id, idx: firstSong(items) }); } }),
+    h('button', { class: 'btn pri grow', style: { minHeight: '52px' }, text: 'Stage', disabled: hasAny ? null : true, onclick: function () { WS.openStage(set.id); } }),
     h('button', { class: 'btn grow', style: { minHeight: '52px' }, text: 'Listen', disabled: hasAny ? null : true, onclick: function () { go({ k: 'song', mode: 'listen', setId: set.id, idx: firstSong(items) }); } }),
     h('button', { class: 'btn', style: { minHeight: '52px' }, text: 'Share', disabled: hasAny ? null : true, onclick: function () { openShare(set); } })));
   var dlBox = h('div');
@@ -203,7 +272,7 @@ views.set = function (v) {
       if (s && s.audio) m.appendChild(h('small', { text: WS.Audio.state(s.audio) === 'device' ? 'Audio on this device' : 'Audio in Drive' }));
     }
     var row = h('div', { class: 'li' + (it.t === 'cue' ? ' cue' : '') },
-      h('button', { type: 'button', class: 'row grow', style: { textAlign: 'left', minHeight: '44px' }, 'aria-label': 'Open ' + WS.itemTitle(it), onclick: function () { if (!isDemo) editItem(set, i); else if (s) go({ k: 'song', id: s.id, mode: 'live' }); } }, h('span', { class: 'n', text: String(i + 1) }), m),
+      h('button', { type: 'button', class: 'row grow', style: { textAlign: 'left', minHeight: '44px' }, 'aria-label': 'Open ' + WS.itemTitle(it), onclick: function () { if (!isDemo) editItem(set, i); else if (s) WS.openStage(set.id, i); } }, h('span', { class: 'n', text: String(i + 1) }), m),
       h('span', { class: 'k', text: it.t === 'song' ? WS.itemKeyLine(it) : '' }),
       isDemo ? null : ib('up', 'Move up', function () { moveItem(set, i, -1); }, i === 0 ? 'dis' : ''),
       isDemo ? null : ib('down', 'Move down', function () { moveItem(set, i, 1); }, i === items.length - 1 ? 'dis' : ''));
@@ -318,8 +387,7 @@ function editItem(set, i) {
     h('label', { class: 'fld' }, h('small', { text: 'Keyboard note into the next item' }), trans),
     h('label', { class: 'row', style: { minHeight: '44px' } }, only, h('span', { text: 'Play the chorus only' })),
     song ? h('div', { class: 'row' },
-      h('button', { class: 'btn grow', text: 'Practice', onclick: function () { s.close(); go({ k: 'song', id: song.id, mode: 'practice', setId: set.id, idx: i }); } }),
-      h('button', { class: 'btn grow', text: 'Open song', onclick: function () { s.close(); go({ k: 'song', id: song.id, mode: 'transcribe' }); } })) : null,
+      h('button', { class: 'btn grow', text: 'Learn this song', onclick: function () { s.close(); WS.openLearn(song.id, set.id, i); } })) : null,
     h('div', { class: 'row' }, h('button', { class: 'btn bad grow', text: 'Remove', onclick: function () { items.splice(i, 1); save(); s.close(); render(true); } }),
       h('button', { class: 'btn pri grow', text: 'Save', onclick: function () {
         it.singer = singer.value.trim(); it.note = note.value.trim(); it.trans = trans.value.trim(); it.only = only.checked ? 'chorus' : '';
@@ -330,10 +398,18 @@ function editItem(set, i) {
 }
 
 /* ---------- share link (read-only roadmap) ---------- */
-function roadmapOf(song) {
+function roadmapOf(song, item) {
   var sh = song && WS.getSheet(song.id);
   if (!sh || !sh.bars) return [];
   var out = [];
+  var marks = WS.marksOf(song);
+  if ((item.map && item.map.length) || (marks._map && marks._map.length)) {
+    W.arrange(sh, marks, Object.assign({}, item, { showFull: true })).entries.forEach(function (e) {
+      if (e.up) out.push('Key ' + item.to);
+      out.push(e.block.name);
+    });
+    return out;
+  }
   W.sheetSections(sh).forEach(function (s) {
     var times = 0; for (var i = s.from; i <= s.to; i++) if (sh.bars[i].repEnd && sh.bars[i].times > 1) times = sh.bars[i].times;
     var name = (s.label || s.mark || 'Part');
@@ -353,11 +429,12 @@ function buildShare(set, dropCues) {
     if (it.singer) o.g = it.singer;
     if (it.note) o.o = it.note;
     if (it.only === 'chorus') o.y = 1;
-    var r = roadmapOf(s); if (r.length) o.r = r;
+    var r = roadmapOf(s, it); if (r.length) o.r = r;
     out.push(o);
   });
   return { v: 1, n: set.name, d: set.date, m: new Date().toISOString().slice(0, 10), i: out };
 }
+WS.openShare = openShare;
 function openShare(set) {
   var body = h('div', { class: 'col' }, h('p', { class: 'note', text: 'Making the link…' }));
   var s = sheet([h('h3', { text: 'Share with the team' }), body]);
@@ -401,7 +478,6 @@ views.share = function (v) {
 /* song screen dispatcher */
 views.song = function (v) {
   var mode = v.mode || 'transcribe';
-  WS.lsSet('ws-lastmode', mode);
   if (mode === 'live') return WS.viewLive(v);
   if (mode === 'listen') return WS.viewListen(v);
   if (mode === 'practice') return WS.viewPractice(v);
