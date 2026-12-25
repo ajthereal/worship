@@ -15,7 +15,7 @@ WS.viewLive = function (v) {
   var Q = queueFor(v), items = Q.items;
   var idx = Math.max(0, Math.min(items.length - 1, v.idx || 0));
   var phone = WS.isPhone();
-  var settings = { bpl: WS.lsGet('ws-live-bpl', phone ? 2 : (window.innerWidth < 1000 ? 3 : 4)), scale: WS.lsGet('ws-live-scale', 1), grid: WS.lsGet('ws-live-grid', false), nash: WS.lsGet('ws-live-nash', false) };
+  var settings = { bpl: WS.lsGet('ws-live-bpl', phone ? 2 : (window.innerWidth < 1000 ? 3 : 4)), scale: WS.lsGet('ws-live-scale', 1), grid: WS.lsGet('ws-live-grid', false), nash: WS.chordView() === 'num' };
   var full = {};               // item index -> show full for chorus-only
   var st = { top: 0, lines: [], handle: null, pages: 1, wl: null, wlTried: false };
   var root = h('div', { class: 'live' + (phone ? ' phone' : '') });
@@ -214,7 +214,7 @@ WS.viewLive = function (v) {
     }
     add(tools, stepper('Bars per line', 'bpl', 2, 6, String), stepper('Size', 'scale', 0.6, 1.6, function (x) { return Math.round(x * 100) + '%'; }),
       h('button', { class: 'chip' + (settings.grid ? ' on' : ''), type: 'button', text: 'Chord grid', 'aria-pressed': settings.grid ? 'true' : 'false', onclick: function () { settings.grid = !settings.grid; WS.lsSet('ws-live-grid', settings.grid); layout(); } }),
-      h('button', { class: 'chip' + (settings.nash ? ' on' : ''), type: 'button', text: '1 4 5', 'aria-label': 'Nashville numbers', 'aria-pressed': settings.nash ? 'true' : 'false', onclick: function () { settings.nash = !settings.nash; WS.lsSet('ws-live-nash', settings.nash); layout(); } }),
+      h('button', { class: 'chip' + (settings.nash ? ' on' : ''), type: 'button', text: '1 4 5', 'aria-label': 'Chord numbers', 'aria-pressed': settings.nash ? 'true' : 'false', onclick: function () { settings.nash = !settings.nash; WS.setChordView(settings.nash ? 'num' : 'name'); layout(); } }),
       h('span', { class: 'grow' }),
       phone ? null : h('button', { class: 'chip', type: 'button', text: 'Theme', onclick: function () { WS.lsSet('ws-live-theme', WS.liveTheme() === 'dark' ? 'light' : 'dark'); WS.render(); } }),
       ib('back', 'Leave Live', function () { WS.back(); }));

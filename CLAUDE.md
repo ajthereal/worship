@@ -28,7 +28,7 @@ Plain scripts loaded by `index.html` in this order, all with `?v=N`. No build st
 - `js/sets.js`: All sets, WhatsApp paste, set view, share link, share view, song mode dispatcher.
 - `js/live.js`, `js/transcribe.js`, `js/practice.js` (Practice and Listen), `js/keys.js` (Keys, mic, MIDI), `js/piano.js`.
 - `js/player.js`: YouTube IFrame and audio players behind one interface, with plain error messages.
-- `js/chart.js`: shared chart drawing (key header, bars, blocks, rhythm) and `WS.songCtx` for Learn and Stage.
+- `js/chart.js`: shared chart drawing (key header, bars, blocks, rhythm) and `WS.songCtx` for Learn and Stage. Chord names or numbers is one setting, `ws-chord-view` (`name` or `num`), via `WS.chordView()`, `WS.setChordView(v)` and the `WS.numBtn` `1 4 5` button (Learn, Stage; Live has its own chip). Numbers come from `nashParts`/`nashSym` in `core.js`; editing always uses real chord names.
 - `js/home.js`: Home (next service, "Do this next", progress, the question to ask before rehearsal), More menu, Songs.
 - `js/learn.js`: Learn, one song in three steps (1 Chart, 2 Loop, 3 Run), number pads, Tap in, band hits.
 - `js/stage.js`: Stage, the dark service screen that follows the song map. Buttons, arrow keys and pedals.

@@ -43,9 +43,30 @@ WS.updateItem = function (setId, idx, songId, fn) {
   if (JSON.stringify(items) !== before) WS.commitSet(set, items);
 };
 
+/* ---------- chord names or numbers, one saved choice for Learn, Stage and Live ---------- */
+WS.chordView = function () {
+  var v = WS.lsGet('ws-chord-view', null);
+  if (v === 'num' || v === 'name') return v;
+  return WS.lsGet('ws-live-nash', false) ? 'num' : 'name'; // the older Live only setting
+};
+WS.setChordView = function (v) { WS.lsSet('ws-chord-view', v === 'num' ? 'num' : 'name'); };
+WS.numBtn = function (cls, redraw) {
+  var on = WS.chordView() === 'num';
+  return h('button', { type: 'button', class: cls + (on ? ' on' : ''), text: '1 4 5', 'aria-label': 'Chord numbers', 'aria-pressed': on ? 'true' : 'false',
+    onclick: function () { WS.setChordView(on ? 'name' : 'num'); redraw(); } });
+};
+
 /* ---------- chords in a bar ---------- */
-WS.chordEl = function (sym) {
+WS.chordEl = function (sym, key) {
   var el = h('span', { class: 'ch' });
+  if (WS.chordView() === 'num' && key && W.chordRoot(sym) && W.parseKey(key)) {
+    var p = W.nashParts(sym, key);
+    el.setAttribute('role', 'img'); el.setAttribute('aria-label', W.prettyChord(sym));
+    el.appendChild(document.createTextNode(p.root + p.minor));
+    if (p.sup) el.appendChild(h('sup', { class: 'q', text: p.sup }));
+    if (p.bass) el.appendChild(h('small', { text: '/' + p.bass }));
+    return el;
+  }
   var t = W.prettyChord(sym), m = /^([^\/]+)(\/.+)?$/.exec(t);
   el.appendChild(document.createTextNode(m ? m[1] : t));
   if (m && m[2]) el.appendChild(h('small', { text: m[2] }));
@@ -69,7 +90,7 @@ WS.barEl = function (rb, o) {
       var s = o.onChord ? h('button', { type: 'button', class: 'slot' + (o.sel === c.at ? ' sel' : ''), onclick: function () { o.onChord(c.at); } }) : h('span', { class: 'slot' });
       s.style.flexGrow = Math.max(1, next - c.at);
       if (push) add(s, h('i', { class: 'push', text: '‹' }));
-      add(s, WS.chordEl(c.c));
+      add(s, WS.chordEl(c.c, rb.key));
       add(line, s);
     });
   }

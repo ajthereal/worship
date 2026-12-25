@@ -191,10 +191,17 @@ views.learn = function (v) {
     add(head, ib('back', C.set ? 'Back to the set' : 'Back', WS.back),
       h('div', { class: 'ttl' }, h('h1', { text: C.song.title }), h('div', { class: 's', text: sub.join(', ') })),
       WS.keyHead(C.key, C.item && C.item.to, 'big'),
-      h('div', { class: 'steps', role: 'group', 'aria-label': 'Steps' }, ['1 Chart', '2 Loop', '3 Run'].map(function (t, i) {
+      h('div', { class: 'steprow' }, h('div', { class: 'steps', role: 'group', 'aria-label': 'Steps' }, ['1 Chart', '2 Loop', '3 Run'].map(function (t, i) {
         return btn(v.step === i + 1 ? 'on' : '', t, function () { goStep(i + 1); }, { 'aria-pressed': v.step === i + 1 ? 'true' : 'false' });
-      })),
+      })), numToggle()),
       ib('more', 'More', moreSheet));
+  }
+  // chord names or numbers; kept in place but hidden while a chord is selected so the steps do not jump
+  function numToggle() {
+    if (!C.chords || v.tap) return null;
+    var b = WS.numBtn('numbtn', draw);
+    if (ui.sel) b.style.visibility = 'hidden';
+    return b;
   }
   function goStep(n) {
     stopTap(); ui.hit = null; v.tap = false; v.step = n; ui.sel = null; ui.mapSel = -1; ui.loops = 0;
@@ -594,12 +601,13 @@ views.learn = function (v) {
   function paintTapGrid() {
     var T = ui.tap, el = main.querySelector('.tapgrid'); if (!el) return;
     var ti = tapTi(), units = ti.units;
+    var blk = T.key && C.sheet && blockByKey(T.key), numKey = blk ? W.resolveBars(shownSheet())[blk.from].key : C.key;
     WS.clear(el);
     for (var b = 0; b < T.bars; b++) (function (b) {
       var bar = h('button', { type: 'button', class: 'tbar' + (!T.running && T.sel === b ? ' sel' + (T.half ? ' half' : '') : ''), 'aria-label': 'Bar ' + (b + 1), onclick: function () { if (T.running) { if (b === 0 && T.mode === 'video' && T.from == null) bar1(); return; } T.half = T.sel === b ? !T.half : false; T.sel = b; paintTapGrid(); paintTapBar(); } });
       var inBar = T.list.filter(function (x) { return x.at >= b * units && x.at < (b + 1) * units; });
       inBar.forEach(function (x) {
-        var u = x.at - b * units, ch = WS.chordEl(x.sym);
+        var u = x.at - b * units, ch = WS.chordEl(x.sym, numKey);
         ch.style.left = (4 + u / units * 84) + '%';
         if (inBar.length > 2) ch.classList.add('small');
         if (u % ti.bu === ti.bu - 1) ch.insertBefore(h('i', { class: 'push', text: '‹' }), ch.firstChild);

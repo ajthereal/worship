@@ -89,6 +89,7 @@ views.stage = function (v) {
       h('div', { class: 'ttl' }, h('h1', { text: title }), h('div', { class: 's', text: sub.join(', ') })),
       it && it.t === 'song' && it.only === 'chorus' && arr ? btn('sb', st.full[v.idx] ? 'Chorus only' : 'Show full', function () { st.full[v.idx] = !st.full[v.idx]; st.cur = 0; draw(); }) : null,
       C && C.song && C.chords ? btn('sb fs', 'Full sheet', function () { WS.go({ k: 'song', id: C.song.id, mode: 'live', setId: set.id === 'demo-set' ? null : set.id, idx: v.idx }); }) : null,
+      arr ? WS.numBtn('sb num', redrawInPlace) : null,
       arr ? btn('sb', st.edit ? 'Done' : 'Change the map', function () { st.edit = !st.edit; draw(); }) : null);
   }
   function drawMap() {
@@ -203,6 +204,12 @@ views.stage = function (v) {
     if (arr) paint();
   }
 
+  // draw again without losing the place in the song
+  function redrawInPlace() {
+    var keep = view.scrollTop;
+    draw(); if (!arr) return; view.scrollTop = keep; paint();
+  }
+
   /* ----- wake lock, keys ----- */
   function requestWake() {
     if (!('wakeLock' in navigator)) { toast('The screen may turn off. Set Auto-Lock to Never in Settings.', 5000); return; }
@@ -226,10 +233,7 @@ views.stage = function (v) {
   document.addEventListener('keydown', onKey);
   document.addEventListener('keyup', onKeyUp);
   var offResize = WS.on('resize', draw);
-  var offData = WS.on('data', function () {
-    var keep = view.scrollTop;
-    draw(); if (!arr) return; view.scrollTop = keep; paint();
-  });
+  var offData = WS.on('data', redrawInPlace);
   WS.onLeave(function () {
     st.dead = true;
     document.removeEventListener('visibilitychange', onVis); document.removeEventListener('keydown', onKey); document.removeEventListener('keyup', onKeyUp);

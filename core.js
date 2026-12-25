@@ -1071,13 +1071,23 @@ function chordDisplay(s, o) {
   var p = chordParts(s, o);
   return p.nc ? 'N.C.' : p.root + p.acc + p.minor + p.sup + (p.bass ? '/' + p.bass + p.bassAcc : '');
 }
-function nashSym(s, keyStr) {
-  var c = chordRoot(s), k = parseKey(keyStr);
-  if (normChordSym(s) === 'N.C.') return 'N.C.';
-  if (!c || !k) return s;
+// Chord as scale numbers, relative to the major key (the relative major in a minor key). Same pieces as chordParts
+// so it is drawn the same way: root is the degree, sup the extension, bass a degree. 1, 2m, 5 sup 7, 5/7, ♭7.
+function nashParts(s, keyStr, o) {
+  var p = chordParts(s, o), c = chordRoot(s), k = parseKey(keyStr);
+  if (p.nc || !c || !k) return p;
   var ref = relMajorRoot(k.root, k.minor);
-  var d = degree(c.root, ref).replace('b', '♭').replace('#', '♯');
-  return d + c.qual.replace(/maj/, 'Δ') + (c.bass >= 0 ? '/' + degree(c.bass, ref).replace('b', '♭').replace('#', '♯') : '');
+  var deg = function (pc) { return degree(pc, ref).replace('b', '♭').replace('#', '♯'); };
+  p.root = deg(c.root); p.acc = ''; p.bassAcc = '';
+  p.bass = c.bass >= 0 ? deg(c.bass) : '';
+  p.sup = p.sup.replace(/^Maj/, (o && o.triangle === false) ? 'maj' : 'Δ').replace(/^aug/, '+');
+  return p;
+}
+function nashSym(s, keyStr) {
+  if (normChordSym(s) === 'N.C.') return 'N.C.';
+  if (!chordRoot(s) || !parseKey(keyStr)) return s;
+  var p = nashParts(s, keyStr);
+  return p.root + p.minor + p.sup + (p.bass ? '/' + p.bass : '');
 }
 var ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
 function romanFor(s, keyStr) {
@@ -1909,7 +1919,7 @@ var api = {
   todayISO: todayISO, fmtDate: fmtDate,
   SHEET_COLS: SHEET_COLS, SHEET_PART: SHEET_PART, SHEET_MAX: SHEET_MAX,
   parseTime: parseTime, timeInfo: timeInfo, emptySheet: emptySheet, resolveBars: resolveBars,
-  normChordSym: normChordSym, isChordSym: isChordSym, chordRoot: chordRoot, transposeChordSym: transposeChordSym, chordParts: chordParts, chordDisplay: chordDisplay, nashSym: nashSym, romanFor: romanFor,
+  normChordSym: normChordSym, isChordSym: isChordSym, chordRoot: chordRoot, transposeChordSym: transposeChordSym, chordParts: chordParts, chordDisplay: chordDisplay, nashSym: nashSym, nashParts: nashParts, romanFor: romanFor,
   pitchMidi: pitchMidi, midiPitch: midiPitch, transposePitch: transposePitch,
   signedShift: signedShift, transposeSheet: transposeSheet, sheetToKey: sheetToKey,
   parseBarText: parseBarText, barToText: barToText, barsToLine: barsToLine, parseBars: parseBars, sheetToText: sheetToText, defaultEvents: defaultEvents, evSorted: evSorted,

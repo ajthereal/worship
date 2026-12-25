@@ -271,6 +271,19 @@ function synth(sr, seconds, bpm, chords) {
     eq(C.nashSym('B/D#', 'E'), '5/7'); eq(C.nashSym('C#m7', 'E'), '6m7'); eq(C.nashSym('Bb', 'F'), '4');
     eq(C.romanFor('E/G#', 'E'), 'I⁶'); eq(C.romanFor('C#m7', 'E'), 'vi⁷'); eq(C.romanFor('D', 'E'), '♭VII'); eq(C.romanFor('A', 'E'), 'IV');
   });
+  await t('chord numbers', () => {
+    const inE = x => C.nashSym(x, 'E');
+    eq(['E', 'F#m', 'G#m', 'A', 'B7', 'C#m7', 'D#dim', 'D#m7b5', 'B/D#', 'A/B', 'D', 'Emaj7', 'Bsus', 'N.C.'].map(inE),
+      ['1', '2m', '3m', '4', '57', '6m7', '7°', '7ø7', '5/7', '4/5', '♭7', '1Δ7', '5sus', 'N.C.']);
+    eq(['A2', 'Eadd9', 'B7b9', 'D#dim7', 'Caug', 'EmMaj7'].map(inE), ['42', '1add9', '57♭9', '7°7', '♭6+', '1mΔ7']);
+    eq([C.nashSym('Am', 'Am'), C.nashSym('Bb', 'F'), C.nashSym('??', 'E'), C.nashSym('E', '')], ['6m', '4', '??', 'E']);
+    eq(C.nashParts('B7/D#', 'E'), { nc: false, root: '5', acc: '', minor: '', sup: '7', bass: '7', bassAcc: '' });
+    const s = C.emptySheet('E', '4/4', 72);
+    s.bars = [{ ch: [{ at: 0, c: 'C#m7' }, { at: 4, c: 'B/D#' }], ev: [] }, { key: 'F', ch: [{ at: 0, c: 'Bb' }], ev: [] }];
+    const nums = sh => { const rs = C.resolveBars(sh); return rs.map(r => r.bar.ch.map(c => C.nashSym(c.c, r.key)).join(' ')); };
+    eq(nums(s), ['6m7 5/7', '4']);
+    eq(nums(C.sheetToKey(s, 'G')), nums(s));
+  });
   const demo = () => {
     const s = C.emptySheet('E', '4/4', 72);
     s.bars = [

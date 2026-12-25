@@ -79,13 +79,13 @@ function durOf(d, sub) {
 }
 
 /* ---------- plan: bars -> lines ---------- */
-function chordWidth(sym, size, o) {
-  var s = o && o.nash ? W.nashSym(sym, o.key) : W.chordDisplay(sym, o);
+function chordWidth(sym, size, o, key) {
+  var s = o && o.nashville ? W.nashSym(sym, key) : W.chordDisplay(sym, o);
   return s.length * size * 0.58 + 4;
 }
 function barNeed(rb, size, o) {
   var b = rb.bar, ev = b.ev ? b.ev.length : rb.beats, w = 0;
-  (b.ch || []).forEach(function (c) { w += chordWidth(c.c, size, o) + 6; });
+  (b.ch || []).forEach(function (c) { w += chordWidth(c.c, size, o, rb.key) + 6; });
   var evw = Math.max(rb.beats * 26, ev * 20);
   if (b.rep === '%') return 70;
   return Math.max(70, evw, w + 24) + (b.repStart || b.repEnd ? 14 : 0) + (b.ending ? 8 : 0);
@@ -215,12 +215,8 @@ function render(host, sheet, opts) {
     t.setAttribute('font-family', "Overpass, system-ui, sans-serif");
     t.setAttribute('font-weight', '600');
     t.setAttribute('font-size', sizePx);
-    if (opts.nashville) {
-      t.textContent = W.nashSym(sym, nashKey);
-      textLayer.appendChild(t);
-      return t;
-    }
-    var p = W.chordParts(sym, { triangle: opts.triangle !== false });
+    var po = { triangle: opts.triangle !== false };
+    var p = opts.nashville ? W.nashParts(sym, nashKey, po) : W.chordParts(sym, po);
     if (p.nc) { t.textContent = 'N.C.'; textLayer.appendChild(t); return t; }
     t.appendChild(document.createTextNode(p.root + p.acc + p.minor));
     if (p.sup) {
@@ -387,8 +383,8 @@ function render(host, sheet, opts) {
         var chordY = yTop - sp * 1.5 + 2 - ((evAtU[c.at] && evAtU[c.at].a) || (c.at === 0 && b.ferm) ? 17 : 0);
         var t = chordEl(x2, chordY, c.c, th.ink, size, rb.key);
         var bb;
-        try { bb = t.getBBox(); } catch (e5) { bb = { width: chordWidth(c.c, size, opts) }; }
-        var wdt = bb.width || chordWidth(c.c, size, opts);
+        try { bb = t.getBBox(); } catch (e5) { bb = { width: chordWidth(c.c, size, opts, rb.key) }; }
+        var wdt = bb.width || chordWidth(c.c, size, opts, rb.key);
         var prev = placed[placed.length - 1];
         if (prev && x2 < prev.x + prev.w + 9) { x2 = prev.x + prev.w + 9; t.setAttribute('x', x2.toFixed(1)); }
         placed.push({ x: x2, w: wdt });
@@ -565,10 +561,10 @@ function renderGrid(host, sheet, opts) {
       var inner = '';
       if (rb.bar.rep === '%') inner = '<span class="cg-ch">%</span>';
       (rb.bar.ch || []).forEach(function (c) {
-        var p = W.chordParts(c.c);
+        var p = opts.nashville ? W.nashParts(c.c, rb.key) : W.chordParts(c.c);
         var ev = (rb.bar.ev || []).filter(function (e) { return e.at === c.at; })[0];
         var mark = ev && ev.a ? '<i class="cg-a">' + ev.a + '</i>' : (ev && ev.k === 'h' ? '<i class="cg-a">!</i>' : '');
-        var txt = opts.nashville ? W.nashSym(c.c, rb.key) : (p.nc ? 'N.C.' : p.root + p.acc + p.minor + (p.sup ? '<sup>' + p.sup + '</sup>' : '') + (p.bass ? '/' + p.bass + p.bassAcc : ''));
+        var txt = p.nc ? 'N.C.' : p.root + p.acc + p.minor + (p.sup ? '<sup>' + p.sup + '</sup>' : '') + (p.bass ? '/' + p.bass + p.bassAcc : '');
         inner += '<span class="cg-ch">' + mark + txt + '</span>';
       });
       if (rb.bar.text) inner += '<small>' + rb.bar.text.replace(/</g, '&lt;') + '</small>';
