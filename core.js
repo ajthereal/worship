@@ -1009,6 +1009,73 @@ function timeInfo(time, sub) {
   return { n: t.n, d: t.d, sub: sub, units: units, bu: bu, beats: Math.round(units / bu), compound: compound, time: t.n + '/' + t.d };
 }
 
+// One bar's own length (`len`) inside the meter in force. odd is true only when it really differs.
+function barTi(len, meter, sub) {
+  var m = timeInfo(meter, sub);
+  if (!len) return m;
+  var ti = timeInfo(len, sub);
+  // a 3/8 bar in a 6/8 song is one dotted beat, not three short ones
+  if (m.compound && ti.d === 8 && ti.n % 3 === 0 && !ti.compound) { ti.bu = 3 * (ti.sub / 8); ti.beats = ti.n / 3; ti.compound = true; }
+  ti.odd = ti.time !== m.time;
+  return ti;
+}
+var LEN_OTHER = ['7/8', '5/8'];
+// the lengths one bar can have in this meter: {main: [...], other: [...]}
+function lenChoices(meter) {
+  return parseTime(meter).d === 8 ? { main: ['3/8', '6/8', '9/8', '12/8'], other: LEN_OTHER } : { main: ['1/4', '2/4', '3/4', '4/4', '5/4', '6/4', '7/4'], other: [] };
+}
+function lenLabel(len, meter) {
+  var t = parseTime(len || meter);
+  return t.d === 4 ? t.n + (t.n === 1 ? ' beat' : ' beats') : t.n + '/' + t.d;
+}
+// one step shorter (-1) or longer (+1). Returns the new len, null for "same as the song".
+function lenStep(len, meter, dir) {
+  var m = timeInfo(meter, 8), list = parseTime(meter).d === 8 ? ['3/8', '5/8', '6/8', '7/8', '9/8', '12/8'] : lenChoices(meter).main;
+  var cur = barTi(len, meter, 8).units, next = null;
+  list.forEach(function (x) {
+    var u = timeInfo(x, 8).units;
+    if (dir > 0 && u > cur && next == null) next = x;
+    if (dir < 0 && u < cur) next = x;
+  });
+  if (next == null) return len || null;
+  return next === m.time ? null : next;
+}
+// the short bar added in one tap: two beats, or half a bar in x/8
+function shortLen(meter) {
+  var m = timeInfo(meter, 8);
+  if (m.d === 8) return m.n >= 12 ? '6/8' : '3/8';
+  return m.n === 2 && m.d === 4 ? '1/4' : '2/4';
+}
+// Give a bar its own length (null = the meter). Chords and hits past the end are removed. Returns {chords, hits}.
+function setBarLen(bar, len, meter, sub) {
+  var before = barTi(bar.len, meter, sub).units;
+  if (bar.pickup && bar.units) before = bar.units;
+  var ti = barTi(len, meter, sub), units = ti.units, lost = { chords: 0, hits: 0 };
+  if (len && ti.odd) bar.len = ti.time; else delete bar.len;
+  delete bar.pickup; delete bar.units;
+  var ch = bar.ch || [];
+  bar.ch = ch.filter(function (c) { return c.at < units; });
+  lost.chords = ch.length - bar.ch.length;
+  var ev = bar.ev || [];
+  if (!ev.length) return lost;
+  if (units < before) {
+    var cut = ev.filter(function (e) { return e.at >= units; });
+    lost.hits = cut.filter(function (e) { return (e.k === 'h' && !e.tie) || e.k === 'n'; }).length;
+    bar.ev = ev.filter(function (e) { return e.at < units; });
+    bar.ev.forEach(function (e) { if (e.at + e.d > units) { e.d = units - e.at; delete e.tie; } });
+  } else if (units > before) {
+    for (var u = before; u < units;) { var d = Math.min(ti.bu - (u % ti.bu), units - u); bar.ev.push({ at: u, d: d, k: 's' }); u += d; }
+  }
+  return lost;
+}
+function lostText(lost) {
+  var bits = [], n = lost.chords + lost.hits;
+  if (lost.chords) bits.push(lost.chords + (lost.chords === 1 ? ' chord' : ' chords'));
+  if (lost.hits) bits.push(lost.hits + (lost.hits === 1 ? ' hit' : ' hits'));
+  if (!n) return '';
+  return bits.join(' and ') + ' did not fit and ' + (n === 1 ? 'was' : 'were') + ' removed. Undo brings ' + (n === 1 ? 'it' : 'them') + ' back.';
+}
+
 function emptySheet(key, time, tempo) {
   var k = parseKey(key) || parseKey('C');
   return { v: 1, key: key || 'C', mode: k.minor ? 'minor' : 'major', time: time || '4/4', tempo: tempo || 90, sub: 8, bars: [] };
@@ -1021,9 +1088,12 @@ function resolveBars(sheet) {
     if (b.key) key = b.key;
     if (b.time) time = b.time;
     if (b.tempo) tempo = b.tempo;
-    var ti = timeInfo(time, sub);
-    if (b.pickup && b.units) ti = Object.assign({}, ti, { units: b.units, beats: Math.max(1, Math.round(b.units / ti.bu)) });
-    return { i: i, bar: b, key: key, time: time, tempo: tempo, units: ti.units, bu: ti.bu, beats: ti.beats, compound: ti.compound, sub: sub, n: ti.n, d: ti.d };
+    var m = timeInfo(time, sub), ti = b.len ? barTi(b.len, time, sub) : m;
+    if (!b.len && b.pickup && b.units) ti = Object.assign({}, ti, { units: b.units, beats: Math.max(1, Math.round(b.units / ti.bu)) });
+    // meter and mbu are what is in force for the song. Tempo counts in mbu, also inside an odd bar.
+    var rb = { i: i, bar: b, key: key, time: b.len ? ti.time : time, meter: time, mbu: m.bu, tempo: tempo, units: ti.units, bu: ti.bu, beats: ti.beats, compound: ti.compound, sub: sub, n: ti.n, d: ti.d };
+    if (ti.odd) rb.odd = true;
+    return rb;
   });
 }
 
@@ -1168,15 +1238,25 @@ function sheetToKey(sheet, key) {
     r        rest
     %        repeat the previous bar (whole bar)
   Bar lines: | || |: :| |]   Before a bar: [A Intro] rehearsal mark, 1. or 2. ending. (text) is a cue.
+  <2/4> at the start of a bar: only this bar has that length.
 */
 function splitBeats(str) {
   return String(str || '').trim().split(/\s+/).filter(Boolean);
 }
 
-// Parse the content of ONE bar. ctx: {units, bu}. Returns {bar:{ch,ev,rep?,text?,mark?,label?,ending?}, errors:[], warnings:[]}
+var LEN_RE = /<\s*(\d+\s*\/\s*\d+)\s*>/;
+// Parse the content of ONE bar. ctx: {units, bu, meter?, sub?}. Returns {bar:{ch,ev,rep?,text?,mark?,label?,ending?}, errors:[], warnings:[]}
 function parseBarText(text, ctx) {
   var errors = [], warnings = [], bar = {}, units = ctx.units, bu = ctx.bu;
   var s = String(text || '');
+  // this bar's own length. Without the token the bar has the meter in force.
+  var ln = LEN_RE.exec(s);
+  if (ln) s = s.replace(LEN_RE, ' ');
+  if (ln || (ctx.meter && ctx.odd)) {
+    var sub = ctx.sub || 8, t = ln ? barTi(ln[1].replace(/\s/g, ''), ctx.meter || '4/4', sub) : timeInfo(ctx.meter, sub);
+    units = t.units; bu = t.bu;
+    if (t.odd) bar.len = t.time;
+  }
   // rehearsal mark
   var mk = /^\s*\[([^\]]*)\]\s*/.exec(s);
   if (mk) {
@@ -1253,7 +1333,8 @@ function chordStrFor(c, hit) { return c + (hit ? '!' : ''); }
 
 // Bar content as text (no bar lines). Pitches and details that the text cannot hold are not written.
 function barToText(bar, ctx) {
-  if (bar.rep === '%') return '%';
+  var pre = bar.len ? '<' + bar.len + '> ' : '';
+  if (bar.rep === '%') return pre + '%';
   var units = ctx.units, bu = ctx.bu, beats = Math.round(units / bu);
   var ev = evSorted(bar, ctx), chAt = {}, evAt = {};
   (bar.ch || []).forEach(function (c) { chAt[c.at] = c.c; });
@@ -1292,7 +1373,7 @@ function barToText(bar, ctx) {
     // a continuing slot written as "." after a hit that starts here is just a hold
     out.push(toks.join(','));
   }
-  return out.join(' ');
+  return pre + out.join(' ');
 }
 
 // Whole line(s) with bar lines, marks and endings. Returns text.
@@ -1337,7 +1418,7 @@ function parseBars(text, ctxFn) {
         continue;
       }
       if (!t.trim()) continue;
-      if (/^\s*(\[[^\]]*\]\s*)?([12]\.\s*)?$/.test(t)) { pendingPrefix += t; continue; }
+      if (/^\s*(\[[^\]]*\]\s*)?([12]\.\s*)?(<[^>]*>\s*)?$/.test(t)) { pendingPrefix += t; continue; }
       t = pendingPrefix + t; pendingPrefix = '';
       var ctx = ctxFn(bars.length);
       var r = parseBarText(t, ctx);
@@ -1432,10 +1513,17 @@ function chartToSheet(chart, songKey, time, tempo) {
 
 /* ---------- beat grid: bar start times ---------- */
 // grid = {b:[bar start seconds...], end: seconds of the end of the last bar}
+// beatsPerBar: one number, or a list with the beats of each bar (odd bars)
+function beatsBefore(beatsPerBar, i) {
+  if (!Array.isArray(beatsPerBar)) return i * (beatsPerBar || 4);
+  var n = 0;
+  for (var k = 0; k < i; k++) n += beatsPerBar[Math.min(k, beatsPerBar.length - 1)] || 4;
+  return n;
+}
 function gridFromTempo(bpm, firstDownbeat, bars, beatsPerBar, duration) {
-  var barSec = 60 / bpm * (beatsPerBar || 4), b = [];
-  for (var i = 0; i < bars; i++) b.push(round3(firstDownbeat + i * barSec));
-  return { b: b, end: round3(firstDownbeat + bars * barSec) };
+  var beatSec = 60 / bpm, b = [];
+  for (var i = 0; i < bars; i++) b.push(round3(firstDownbeat + beatsBefore(beatsPerBar, i) * beatSec));
+  return { b: b, end: round3(firstDownbeat + beatsBefore(beatsPerBar, bars) * beatSec) };
 }
 function round3(x) { return Math.round(x * 1000) / 1000; }
 function gridBarAt(grid, t) {
@@ -1491,9 +1579,9 @@ function gridSetBar(grid, k, t) {
 }
 // Change the spacing: scale around bar 0 so the bar length becomes barSec
 function gridSetTempo(grid, bpm, beatsPerBar) {
-  var barSec = 60 / bpm * (beatsPerBar || 4), t0 = grid.b[0];
-  var b = grid.b.map(function (x, i) { return round3(t0 + i * barSec); });
-  return { b: b, end: round3(t0 + grid.b.length * barSec) };
+  var beatSec = 60 / bpm, t0 = grid.b[0];
+  var b = grid.b.map(function (x, i) { return round3(t0 + beatsBefore(beatsPerBar, i) * beatSec); });
+  return { b: b, end: round3(t0 + beatsBefore(beatsPerBar, grid.b.length) * beatSec) };
 }
 function parseGrid(s) {
   try { var g = typeof s === 'string' ? JSON.parse(s || 'null') : s; return g && Array.isArray(g.b) && g.b.length ? g : null; } catch (e) { return null; }
@@ -1582,7 +1670,7 @@ function prettyChord(x) { return String(x || '').replace(/#/g, '♯').replace(/(
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 function chordSig(sheet, from, to) {
   var out = [];
-  for (var i = from; i <= to; i++) { var b = sheet.bars[i]; out.push((b.rep || '') + (b.ch || []).map(function (c) { return c.at + ':' + c.c; }).join(',')); }
+  for (var i = from; i <= to; i++) { var b = sheet.bars[i]; out.push((b.len ? '<' + b.len + '>' : '') + (b.rep || '') + (b.ch || []).map(function (c) { return c.at + ':' + c.c; }).join(',')); }
   return out.join('|');
 }
 // Sections with the same mark and the same chords are one block. A mark reused with other chords stays its own block.
@@ -1711,7 +1799,7 @@ function editBlock(sheet, key, fn) {
   if (!sheet.bars.length) sheet.bars = [{ ch: [], ev: [], mark: 'A', label: 'Verse' }];
   return true;
 }
-function plainBar(b) { var c = { ch: clone(b.ch || []), ev: clone(b.ev || []) }; if (b.rep) c.rep = b.rep; return c; }
+function plainBar(b) { var c = { ch: clone(b.ch || []), ev: clone(b.ev || []) }; if (b.rep) c.rep = b.rep; if (b.len) c.len = b.len; return c; }
 var barOps = {
   setChord: function (bars, i, at, sym) {
     var b = bars[i]; if (!b) return;
@@ -1724,6 +1812,11 @@ var barOps = {
     var nb = { ch: [], ev: [] };
     if (bars[i] && i === bars.length - 1) moveAttrs(bars[i], nb, TAIL_ATTRS);
     bars.splice(i + 1, 0, nb);
+  },
+  // an empty bar of its own length after bar i
+  addLen: function (bars, i, len) {
+    barOps.add(bars, i);
+    bars[i + 1].len = len;
   },
   duplicate: function (bars, i) {
     var nb = plainBar(bars[i]);
@@ -1797,12 +1890,43 @@ function variantsOf(sym) {
 /* ---------- tapping chords in ---------- */
 function unitSec(bpm, bu) { return 60 / (bpm || 90) / (bu || 2); }
 // seconds from bar 1 -> {at: unit in the section, pass} or null when tapped during the lead-in
-function quantizeTap(sec, us, total, bu, upbeat) {
+// beats (optional): the unit positions of every beat in one pass, for sections with odd bars
+function quantizeTap(sec, us, total, bu, upbeat, beats) {
   var pos = sec / us;
   if (pos < -0.6) return null;
   var q = upbeat ? Math.round(pos) : Math.round(pos / bu) * bu;
+  if (!upbeat && beats) {
+    var base = Math.floor(Math.max(0, pos) / total) * total, best = null;
+    beats.concat([total]).forEach(function (b) { if (best == null || Math.abs(base + b - pos) < Math.abs(best - pos)) best = base + b; });
+    q = best;
+  }
   if (q < 0) q = 0;
   return { at: q % total, pass: Math.floor(q / total) };
+}
+// The bars being tapped: where each starts, and the unit position of every beat.
+function tapBars(lens, n, meter, sub) {
+  var bars = [], beats = [], start = 0;
+  for (var i = 0; i < n; i++) {
+    var ti = barTi(lens && lens[i], meter, sub || 8);
+    bars.push({ start: start, units: ti.units, bu: ti.bu, beats: ti.beats, odd: !!ti.odd, time: ti.time });
+    for (var u = 0; u < ti.units; u += ti.bu) beats.push(start + u);
+    start += ti.units;
+  }
+  return { bars: bars, beats: beats, total: start };
+}
+function barAtUnit(bars, at) {
+  for (var i = bars.length - 1; i > 0; i--) if (at >= bars[i].start) return i;
+  return 0;
+}
+// Bar i gets `units` units: chords past its end go, chords in later bars move with them.
+function tapResize(list, bars, i, units) {
+  var b = bars[i], end = b.start + b.units, d = units - b.units, removed = 0, out = [];
+  list.forEach(function (x) {
+    if (x.at >= end) out.push(Object.assign({}, x, { at: x.at + d }));
+    else if (x.at >= b.start + units) removed++;
+    else out.push(x);
+  });
+  return { list: out, removed: removed };
 }
 function tapPut(list, at, sym, pass) {
   return list.filter(function (x) { return x.at !== at; }).concat([{ at: at, sym: sym, pass: pass || 0 }]).sort(function (a, b) { return a.at - b.at; });
@@ -1819,42 +1943,59 @@ function blockTaps(sheet, key) {
   return out;
 }
 // Write tapped chords (stored-key symbols, absolute units) into bars. A chord on the last eighth before a beat is a push.
+// ti: the meter at the start of the section. Bars with their own `len` keep it.
 function writeTaps(bars, list, ti) {
-  var units = ti.units, bu = ti.bu;
-  function beatEvents() { return defaultEvents(units, bu); }
+  var meter = ti.time, sub = ti.sub || 8, start = 0;
+  var info = bars.map(function (bar) {
+    if (bar.time) meter = bar.time;
+    var t = barTi(bar.len, meter, sub), r = { start: start, units: t.units, bu: t.bu };
+    start += t.units; return r;
+  });
   bars.forEach(function (bar, bi) {
-    var base = bi * units, hadPush = (bar.ev || []).some(function (e) { return e.tie && e.d === 1; });
+    var base = info[bi].start, units = info[bi].units, hadPush = (bar.ev || []).some(function (e) { return e.tie && e.d === 1; });
     delete bar.rep;
     bar.ch = list.filter(function (x) { return x.at >= base && x.at < base + units; }).map(function (x) { return { at: x.at - base, c: normChordSym(x.sym) }; });
     if (hadPush) bar.ev = [];
   });
-  var g = Math.max(1, (ti.sub || 8) / 8); // one eighth in grid units
+  var g = Math.max(1, sub / 8); // one eighth in grid units
   list.forEach(function (x) {
-    var bi = Math.floor(x.at / units), u = x.at % units;
-    if (bi >= bars.length || u % bu !== bu - g || bu <= g) return;
+    var bi = barAtUnit(info, x.at), units = info[bi] && info[bi].units, bu = info[bi] && info[bi].bu;
+    if (!info[bi] || x.at >= info[bi].start + units) return;
+    var u = x.at - info[bi].start;
+    if (u % bu !== bu - g || bu <= g) return;
     var nb = u === units - g ? bars[bi + 1] : bars[bi];
     if (!nb || list.some(function (y) { return y.at === x.at + g; })) return;
     var bar = bars[bi];
-    if (!bar.ev || !bar.ev.length) bar.ev = beatEvents();
+    if (!bar.ev || !bar.ev.length) bar.ev = defaultEvents(units, bu);
     var prev = bar.ev.filter(function (e) { return e.at < u && e.at + e.d > u; })[0];
     if (prev) prev.d = u - prev.at;
     bar.ev = bar.ev.filter(function (e) { return e.at !== u; });
     bar.ev.push({ at: u, d: g, k: 'h', tie: true });
     bar.ev.sort(function (a, b) { return a.at - b.at; });
-    if (!nb.ev || !nb.ev.length) nb.ev = beatEvents();
+    var ni = nb === bar ? info[bi] : info[bi + 1];
+    if (!nb.ev || !nb.ev.length) nb.ev = defaultEvents(ni.units, ni.bu);
     var at = u === units - g ? 0 : u + g;
     nb.ev.forEach(function (e) { if (e.at === at) e.k = 'h'; });
   });
 }
 // Commit a tapped section. key = existing block or null for a new section called `name`. Returns the block key.
-function commitTaps(sheet, key, name, list, nBars) {
+// lens (optional): the own length of each bar, null for a normal one.
+function commitTaps(sheet, key, name, list, nBars, lens) {
   var b = key && blocks(sheet).filter(function (x) { return x.key === key; })[0];
   if (!b) key = addSection(sheet, name, nBars);
-  var ti = timeInfo(resolveBars(sheet)[blocks(sheet).filter(function (x) { return x.key === key; })[0].from].time, sheet.sub || 8);
+  var sub = sheet.sub || 8;
+  var meter = resolveBars(sheet)[blocks(sheet).filter(function (x) { return x.key === key; })[0].from].meter;
   editBlock(sheet, key, function (bars) {
     while (bars.length < nBars) barOps.add(bars, bars.length - 1);
     while (bars.length > nBars) barOps.remove(bars, bars.length - 1);
-    writeTaps(bars, list, ti);
+    if (lens) {
+      var m = meter;
+      bars.forEach(function (bar, i) {
+        if (bar.time) m = bar.time;
+        if ((bar.len || null) !== (lens[i] || null)) setBarLen(bar, lens[i] || null, m, sub);
+      });
+    }
+    writeTaps(bars, list, timeInfo(meter, sub));
   });
   return blocks(sheet).some(function (x) { return x.key === key; }) ? key : null;
 }
@@ -1873,6 +2014,83 @@ function hitsToEvents(pos, units, bu) {
   return ev;
 }
 function hasHits(bar) { return !!(bar && bar.ev && bar.ev.some(function (e) { return e.k === 'h' && !e.tie || e.k === 'n' || e.k === 'r'; })); }
+
+/* ---------- tap timing ---------- */
+var CAL_MIN = -80, CAL_MAX = 350;
+// The event's own time on the performance.now() timeline (ms). Some browsers stamp events on another timeline.
+function eventPerf(stamp, now) { return typeof stamp === 'number' && stamp > 0 && stamp <= now + 5 && now - stamp < 1000 ? stamp : now; }
+// seconds between scheduling a sound and hearing it
+function outputDelay(ctx) {
+  var d = ctx && (ctx.outputLatency > 0 ? ctx.outputLatency : ctx.baseLatency > 0 ? ctx.baseLatency : 0);
+  return d > 0 ? Math.min(0.5, d) : 0;
+}
+// When the tap was meant, on the audio clock. lag = output delay plus the personal correction, seconds.
+function tapAudioTime(ctxNow, perfNow, stamp, lag) { return ctxNow - (perfNow - eventPerf(stamp, perfNow)) / 1000 - (lag || 0); }
+// The same on the media clock of a video or audio file playing at `rate`.
+function tapMediaTime(media, perfNow, stamp, rate, lag) { return media - ((perfNow - eventPerf(stamp, perfNow)) / 1000 + (lag || 0)) * (rate || 1); }
+// Tap timing test. taps and clicks in seconds on one clock (output delay already taken off the taps).
+// Each tap goes with its nearest click; the first `skip` clicks do not count. Returns {ms, used} or {error}.
+function calResult(taps, clicks, skip) {
+  var period = clicks.length > 1 ? clicks[1] - clicks[0] : 1, byClick = {};
+  taps.forEach(function (t) {
+    var best = -1, bd = 0;
+    clicks.forEach(function (c, i) {
+      var d = t - c;
+      // people tap late more than early, so a click owns a little more after it than before it
+      if (d >= -0.3 * period && d < 0.7 * period) { best = i; bd = d; }
+    });
+    if (best >= (skip || 0) && (byClick[best] == null || Math.abs(bd) < Math.abs(byClick[best]))) byClick[best] = bd;
+  });
+  var diffs = Object.keys(byClick).map(function (k) { return byClick[k]; });
+  if (diffs.length < 6) return { error: 'Not enough taps. Tap the big pad on every click.' };
+  var med = median(diffs), ok = diffs.filter(function (d) { return Math.abs(d - med) <= 0.12; });
+  if (ok.length < 6) return { error: 'Your taps were uneven. Try again.' };
+  med = median(ok);
+  if (median(ok.map(function (d) { return Math.abs(d - med); })) > 0.045) return { error: 'Your taps were uneven. Try again.' };
+  return { ms: Math.max(CAL_MIN, Math.min(CAL_MAX, Math.round(med * 1000))), used: ok.length };
+}
+function median(a) { var s = a.slice().sort(function (x, y) { return x - y; }), n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; }
+// Band hits are kept as raw fractions of the bar; these are the grid positions they mean.
+function tapUnit(frac, units) { return Math.max(0, Math.min(units - 1, Math.round(frac * units))); }
+function tapUnits(fracs, units) {
+  return fracs.map(function (f) { return tapUnit(f, units); }).filter(function (u, i, a) { return a.indexOf(u) === i; }).sort(function (a, b) { return a - b; });
+}
+// every hit one grid step earlier (-1) or later (+1). null when one would leave the bar.
+function shiftTaps(fracs, units, dir) {
+  var out = fracs.every(function (f) { var u = tapUnit(f, units) + dir; return u >= 0 && u < units; });
+  return out ? fracs.map(function (f) { return (tapUnit(f, units) + dir) / units + (f - tapUnit(f, units) / units); }) : null;
+}
+// A section start or end tapped at media time t. lag: seconds late (0 when tap timing is not set).
+// marks._cal records which section starts were corrected. An end is corrected only if its start was.
+function markPatch(marks, name, which, t, lag, rate) {
+  var cal = Object.assign({}, marks._cal), end = Object.assign({}, marks._end), patch = {};
+  var use = which === 'start' ? lag : (cal[name] ? lag : 0);
+  var at = Math.max(0, Math.round((t - use * (rate || 1)) * 100) / 100);
+  if (which === 'start') {
+    patch[name] = at;
+    if (lag) cal[name] = 1; else delete cal[name];
+  } else { end[name] = at; patch._end = end; }
+  patch._cal = Object.keys(cal).length ? cal : undefined;
+  return patch;
+}
+// Section names changed: move the start, the end and the correction flag together.
+function renameMarks(marks, from, to) {
+  var patch = {};
+  if (from === to) return patch;
+  if (marks[from] != null) { patch[to] = marks[from]; patch[from] = undefined; }
+  ['_end', '_cal'].forEach(function (k) {
+    var o = marks[k];
+    if (!o || o[from] == null) return;
+    var n = Object.assign({}, o); n[to] = n[from]; delete n[from]; patch[k] = n;
+  });
+  return patch;
+}
+// How much the real section (between its two marks) differs from what the BPM says. 1 when not close enough to trust.
+function videoScale(expected, start, end) {
+  if (!(expected > 0) || typeof start !== 'number' || !(end > start)) return 1;
+  var k = (end - start) / expected;
+  return Math.abs(k - 1) <= 0.04 ? k : 1;
+}
 
 /* ---------- readiness, source, recording ---------- */
 var SRC_LABEL = { book: 'Official book', checked: 'Checked by you', web: 'Web draft' };
@@ -1901,6 +2119,9 @@ function snapRate(rates, target) {
 }
 
 var api = {
+  barTi: barTi, lenChoices: lenChoices, lenLabel: lenLabel, lenStep: lenStep, shortLen: shortLen, setBarLen: setBarLen, lostText: lostText, tapBars: tapBars, barAtUnit: barAtUnit, tapResize: tapResize,
+  eventPerf: eventPerf, outputDelay: outputDelay, tapAudioTime: tapAudioTime, tapMediaTime: tapMediaTime, calResult: calResult, tapUnit: tapUnit, tapUnits: tapUnits, shiftTaps: shiftTaps,
+  markPatch: markPatch, renameMarks: renameMarks, videoScale: videoScale,
   prettyChord: prettyChord, blocks: blocks, sectionKind: sectionKind, shortName: shortName, defaultMap: defaultMap, songMap: songMap, arrange: arrange, mapOp: mapOp,
   editBlock: editBlock, barOps: barOps, newMark: newMark, hasChords: hasChords, addSection: addSection, renameSection: renameSection, removeSection: removeSection,
   padsFor: padsFor, variantsOf: variantsOf, unitSec: unitSec, quantizeTap: quantizeTap, tapPut: tapPut, blockTaps: blockTaps, commitTaps: commitTaps,

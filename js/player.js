@@ -32,15 +32,26 @@ var ERRORS = {
 
 /* on(ev): 'ready', 'state', 'error' (with p.error) */
 WS.videoPlayer = function (host, videoId, on) {
-  var yt = null, timer = null, dead = false, lastT = 0, lastAt = 0;
+  var yt = null, timer = null, dead = false, lastT = 0, lastAt = 0, shown = 0;
+  // hold: after a seek or while buffering the clock stands still until the video really moves again
+  var hold = null;
   var p = { kind: 'video', ready: false, error: '', rate: 1 };
   var slot = h('div');
   host.appendChild(slot);
   function fail(msg) { p.error = msg; p.ready = false; on('error'); }
+  function state() { return yt && yt.getPlayerState ? yt.getPlayerState() : -1; }
+  function holdClock(target) { hold = { target: target, ref: null, since: performance.now() }; }
   function poll() {
     if (!yt || !yt.getCurrentTime) return;
-    var t = yt.getCurrentTime() || 0;
-    if (t !== lastT) { lastT = t; lastAt = performance.now(); }
+    var t = yt.getCurrentTime() || 0, now = performance.now();
+    if (state() === 3 && !hold) holdClock(null);
+    if (hold) {
+      // just after a seek the player can still report the old place
+      if (hold.target != null && Math.abs(t - hold.target) > 1.5 && now - hold.since < 3000) return;
+      if (hold.ref == null || state() !== 1 || t <= hold.ref) { hold.ref = t; lastT = t; lastAt = now; return; }
+      hold = null;
+    }
+    if (t !== lastT) { lastT = t; lastAt = now; }
   }
   loadApi().then(function () {
     if (dead) return;
@@ -48,8 +59,8 @@ WS.videoPlayer = function (host, videoId, on) {
       videoId: videoId, width: '100%', height: '100%',
       playerVars: { playsinline: 1, rel: 0, controls: 1 },
       events: {
-        onReady: function () { if (dead) return; p.ready = true; timer = setInterval(poll, 100); on('ready'); },
-        onStateChange: function () { if (dead) return; poll(); lastAt = performance.now(); on('state'); },
+        onReady: function () { if (dead) return; p.ready = true; timer = setInterval(poll, 50); on('ready'); },
+        onStateChange: function () { if (dead) return; var s = state(); if (s === 3 || s === 1) { if (!hold) holdClock(null); else hold.ref = null; } poll(); lastAt = performance.now(); on('state'); },
         onError: function (e) { if (dead) return; fail(ERRORS[e && e.data] || 'The video could not play (YouTube error ' + (e && e.data) + ').'); }
       }
     });
@@ -64,11 +75,14 @@ WS.videoPlayer = function (host, videoId, on) {
   p.time = function () {
     if (!p.ready) return 0;
     poll();
-    if (!p.playing() || !lastAt) return lastT;
-    return lastT + Math.min(0.5, (performance.now() - lastAt) / 1000) * p.rate;
+    if (state() !== 1 || hold || !lastAt) return (shown = lastT);
+    var est = lastT + Math.min(0.5, (performance.now() - lastAt) / 1000) * p.rate;
+    // a new coarse value can be a little behind the guess: wait for it instead of stepping back
+    if (shown > est && shown - est < 0.35) return shown;
+    return (shown = est);
   };
   p.duration = function () { return p.ready && yt.getDuration ? yt.getDuration() || 0 : 0; };
-  p.seek = function (t) { if (!p.ready) return; yt.seekTo(Math.max(0, t), true); lastT = Math.max(0, t); lastAt = performance.now(); };
+  p.seek = function (t) { if (!p.ready) return; t = Math.max(0, t); yt.seekTo(t, true); holdClock(t); lastT = shown = t; lastAt = performance.now(); };
   p.rates = function () { var r = p.ready && yt.getAvailablePlaybackRates && yt.getAvailablePlaybackRates(); return r && r.length ? r : [1]; };
   p.setRate = function (target) { p.rate = W.snapRate(p.rates(), target); if (p.ready) yt.setPlaybackRate(p.rate); return p.rate; };
   p.destroy = function () {

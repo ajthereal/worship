@@ -99,7 +99,7 @@ function plan(sheet, opts) {
   var list = [];
   if (opts.ranges && opts.ranges.length) opts.ranges.forEach(function (r) { for (var i = r[0]; i <= r[1]; i++) if (rs[i]) list.push(i); });
   else for (var i = 0; i < rs.length; i++) list.push(i);
-  var lines = [], cur = null, prevKey = null, prevTime = null, first = true;
+  var lines = [], cur = null, prevKey = null, prevTime = null, prevOdd = false, first = true;
   var fixed = !!opts.barsPerLine;
   list.forEach(function (bi, k) {
     var rb = rs[bi], b = rb.bar;
@@ -108,7 +108,7 @@ function plan(sheet, opts) {
     if (!needNew) {
       if (cur.bars.length >= maxPer) needNew = true;
       else if (b.mark && cur.bars.length) needNew = true;
-      else if (rb.key !== prevKey || rb.time !== prevTime) needNew = true;
+      else if (rb.key !== prevKey || (rb.time !== prevTime && !rb.odd && !prevOdd)) needNew = true;
       else if (!fixed) {
         var need = cur.need + barNeed(rb, size, opts);
         if (need + cur.prefix > width && cur.bars.length) needNew = true;
@@ -120,8 +120,10 @@ function plan(sheet, opts) {
       cur = { bars: [], need: 0, prefix: 34 + (keyN ? keyN * 9 + 8 : 0) + (showTime ? 26 : 0) + 8, showTime: showTime, from: bi };
       lines.push(cur);
     }
-    cur.bars.push(rb); cur.need += barNeed(rb, size, opts);
-    prevKey = rb.key; prevTime = rb.time; first = false;
+    // into and out of an odd bar the new time is written inside the line
+    if (cur.bars.length && rb.time !== prevTime && (rb.odd || prevOdd)) { if (!cur.sig) cur.sig = {}; cur.sig[rb.i] = true; }
+    cur.bars.push(rb); cur.need += barNeed(rb, size, opts) + (cur.sig && cur.sig[rb.i] ? 26 : 0);
+    prevKey = rb.key; prevTime = rb.time; prevOdd = !!rb.odd; first = false;
   });
   // heights
   var y = 6;
@@ -241,7 +243,7 @@ function render(host, sheet, opts) {
   var allTies = [];
   P.lines.forEach(function (L, li) {
     var weights = L.bars.map(function (rb) {
-      var wgt = Math.max(0.55, barNeed(rb, size, opts) / 150);
+      var wgt = Math.max(0.55, (barNeed(rb, size, opts) + (L.sig && L.sig[rb.i] ? 26 : 0)) / 150);
       if (!opts.barsPerLine) wgt = Math.max(1, wgt);
       if (rb.bar.pickup) wgt *= 0.6;
       return wgt;
@@ -272,7 +274,7 @@ function render(host, sheet, opts) {
         stave.addClef('treble');
         try { stave.addKeySignature(vfKey(rb.key)); } catch (e) { /* ignore a key we cannot draw */ }
         if (L.showTime) stave.addTimeSignature(rb.n + '/' + rb.d);
-      }
+      } else if (L.sig && L.sig[rb.i]) stave.addTimeSignature(rb.n + '/' + rb.d);
       stave.setContext(ctx).draw();
       // clef / key / time use the ink colour
       var startX = stave.getNoteStartX(), endX = stave.getNoteEndX();
@@ -568,6 +570,7 @@ function renderGrid(host, sheet, opts) {
         inner += '<span class="cg-ch">' + mark + txt + '</span>';
       });
       if (rb.bar.text) inner += '<small>' + rb.bar.text.replace(/</g, '&lt;') + '</small>';
+      if (rb.odd) inner = (inner || '<span class="cg-ch mu">·</span>') + '<span class="odd">' + rb.time + '</span>';
       cell.innerHTML = inner || '<span class="cg-ch mu">·</span>';
       if (rb.bar.repStart) cell.classList.add('rs');
       if (rb.bar.repEnd) cell.classList.add('re');

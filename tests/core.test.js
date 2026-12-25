@@ -560,6 +560,104 @@ function synth(sr, seconds, bpm, chords) {
     eq([C.snapRate([0.25, 0.5, 0.75, 1], 0.8), C.snapRate([0.25, 0.5, 0.75, 1], 1), C.snapRate([0.25, 0.5], 0.1)], [0.75, 1, 0.25]);
   });
 
+  /* ---------- odd bars ---------- */
+  const ODD = () => ({ v: 1, key: 'E', mode: 'major', time: '4/4', tempo: 72, sub: 8, bars: [
+    { mark: 'A', label: 'Verse', ch: [{ at: 0, c: 'E' }], ev: [] }, { len: '2/4', ch: [{ at: 0, c: 'A' }, { at: 2, c: 'B' }], ev: [] }, { ch: [{ at: 4, c: 'E' }], ev: [] } ] });
+  await t('an odd bar has its own length and the next one goes back', () => {
+    const r = C.resolveBars(ODD());
+    eq(r.map(x => [x.time, x.units, x.beats, x.bu, !!x.odd, x.meter]), [['4/4', 8, 4, 2, false, '4/4'], ['2/4', 4, 2, 2, true, '4/4'], ['4/4', 8, 4, 2, false, '4/4']]);
+    const s = ODD(); s.bars[1].len = '7/8';
+    eq(C.resolveBars(s).slice(1).map(x => [x.units, x.bu, x.mbu]), [[7, 1, 2], [8, 2, 2]]);
+    s.time = '6/8'; s.bars[1].len = '3/8';
+    eq(C.resolveBars(s)[1], Object.assign({}, C.resolveBars(s)[1], { units: 3, bu: 3, beats: 1, odd: true }));
+  });
+  await t('len travels with transpose, duplicate, rescaleSub and removing a neighbour', () => {
+    eq(C.transposeSheet(ODD(), 1).bars[1].len, '2/4');
+    const b = ODD().bars; C.barOps.duplicate(b, 1); eq(b.map(x => x.len || ''), ['', '2/4', '2/4', '']);
+    C.barOps.add(b, 2); eq(b.map(x => x.len || ''), ['', '2/4', '2/4', '', '']);
+    C.barOps.remove(b, 0); eq([b[0].len, b[0].mark], ['2/4', 'A']);
+    global.window = { WCore: C }; require('../js/edit.js');
+    const E = global.window.WEdit, s = ODD();
+    E.rescaleSub(s, 16);
+    eq([s.bars[1].len, C.resolveBars(s)[1].units, s.bars[1].ch[1].at], ['2/4', 8, 4]);
+    eq(E.copyBars(s, 1, 1)[0].len, '2/4');
+    const u = ODD(); E.applyText(u, 1, 'C D'); eq([u.bars[1].len, u.bars[1].ch.map(c => c.at)], ['2/4', [0, 2]]);
+    E.applyText(u, 2, '<3/4> E . .'); eq(u.bars[2].len, '3/4');
+    E.pasteParsed(u, 1, C.parseBars('| C . . . |', () => C.resolveBars(u)[1]).bars, true);
+    eq([u.bars[1].len, u.bars[1].ch], [undefined, [{ at: 0, c: 'C' }]]);
+  });
+  await t('parts with other bar lengths are other blocks; keys without len stay', () => {
+    const s = ODD(), plain = ODD(); delete plain.bars[1].len;
+    eq(C.blocks(plain)[0].sig, '0:E|0:A,2:B|4:E');
+    const two = { time: '4/4', sub: 8, bars: s.bars.concat(plain.bars) };
+    eq(C.blocks(two).map(b => b.key), ['A', 'A~2']);
+  });
+  await t('setBarLen removes what does not fit and says so', () => {
+    const bar = { ch: [{ at: 0, c: 'E' }, { at: 4, c: 'A' }], ev: C.hitsToEvents([6], 8, 2) };
+    const lost = C.setBarLen(bar, '2/4', '4/4', 8);
+    eq([lost, bar.len, bar.ch.length, bar.ev.every(e => e.at + e.d <= 4)], [{ chords: 1, hits: 1 }, '2/4', 1, true]);
+    eq(C.lostText({ chords: 1, hits: 0 }), '1 chord did not fit and was removed. Undo brings it back.');
+    C.setBarLen(bar, null, '4/4', 8);
+    eq([bar.len, bar.ev.reduce((a, e) => a + e.d, 0)], [undefined, 8]);
+    eq([C.shortLen('4/4'), C.shortLen('6/8'), C.shortLen('12/8'), C.lenStep(null, '4/4', -1), C.lenStep('3/4', '4/4', 1), C.lenStep(null, '6/8', -1)], ['2/4', '3/8', '6/8', '3/4', null, '5/8']);
+  });
+  await t('tapped chords land in the right bar around an odd bar', () => {
+    const s = ODD();
+    const lay = C.tapBars([null, '2/4', null], 3, '4/4', 8);
+    eq([lay.total, lay.bars.map(b => b.start), lay.beats.length], [20, [0, 8, 12], 10]);
+    eq(C.blockTaps(s, 'A').map(x => x.at), [0, 8, 10, 16]);
+    C.commitTaps(s, 'A', 'Verse', [{ at: 0, sym: 'E' }, { at: 10, sym: 'B' }, { at: 12, sym: 'C#m' }, { at: 19, sym: 'A' }], 3, [null, '2/4', null]);
+    eq(s.bars.map(b => [b.len || '', b.ch.map(c => c.at + c.c)]), [['', ['0E']], ['2/4', ['2B']], ['', ['0C#m', '7A']]]);
+    C.commitTaps(s, null, 'Bridge', [{ at: 8, sym: 'A' }, { at: 14, sym: 'B' }], 2, [null, '3/4']);
+    eq(s.bars.slice(3).map(b => [b.len || '', b.ch.map(c => c.at)]), [['', []], ['3/4', [0]]]);
+    eq(C.tapResize([{ at: 0 }, { at: 6 }, { at: 8 }], C.tapBars([], 2, '4/4', 8).bars, 0, 4), { list: [{ at: 0 }, { at: 4 }], removed: 1 });
+    eq(C.quantizeTap(12.3 * 0.1, 0.1, 20, 2, false, lay.beats).at, 12);
+  });
+  await t('typed <2/4> round trips', () => {
+    const s = ODD(), text = C.sheetToText(s);
+    if (text.indexOf('<2/4> A B') < 0) throw new Error(text);
+    const r = C.parseBars(text, () => C.resolveBars({ time: '4/4', sub: 8, bars: [{}] })[0]);
+    eq([r.errors, r.bars.map(b => b.len || ''), r.bars[1].ch], [[], ['', '2/4', ''], [{ at: 0, c: 'A' }, { at: 2, c: 'B' }]]);
+    eq(C.parseBars('[A Verse] <2/4> E A |', () => ({ units: 8, bu: 2, meter: '4/4', sub: 8 })).bars[0].len, '2/4');
+    eq(C.parseBars('<2/4> E A B |', () => ({ units: 8, bu: 2, meter: '4/4', sub: 8 })).errors.length, 1);
+  });
+  await t('beat grid gives an odd bar less time', () => {
+    eq(C.gridFromTempo(60, 1, 3, [4, 2, 4]), { b: [1, 5, 7], end: 11 });
+    eq(C.gridFromTempo(60, 1, 2, 4), { b: [1, 5], end: 9 });
+  });
+
+  /* ---------- tap timing ---------- */
+  await t('tap time uses the event stamp and takes off the lag', () => {
+    eq([C.eventPerf(990, 1000), C.eventPerf(1766600000000, 1000), C.eventPerf(0, 1000), C.eventPerf(undefined, 1000), C.eventPerf(5, 5000)], [990, 1000, 1000, 1000, 5000]);
+    eq([C.outputDelay({ outputLatency: 0.02, baseLatency: 0.01 }), C.outputDelay({ baseLatency: 0.01 }), C.outputDelay({}), C.outputDelay(null)], [0.02, 0.01, 0, 0]);
+    eq(C.tapAudioTime(10, 2000, 1900, 0.05).toFixed(3), '9.850');
+    eq(C.tapMediaTime(30, 2000, 1900, 0.5, 0.1).toFixed(3), '29.900');
+  });
+  await t('calibration finds the usual lag and refuses uneven taps', () => {
+    const clicks = Array.from({ length: 10 }, (_, i) => 1 + i * 2 / 3);
+    const taps = clicks.map((c, i) => c + 0.09 + (i % 3 - 1) * 0.01);
+    eq(C.calResult(taps, clicks, 2), { ms: 90, used: 8 });
+    eq(C.calResult(taps.slice(0, 6), clicks, 2).error, 'Not enough taps. Tap the big pad on every click.');
+    eq(C.calResult(clicks.map((c, i) => c + (i % 2 ? 0.25 : -0.1)), clicks, 2).error, 'Your taps were uneven. Try again.');
+    eq(C.calResult(clicks.map(c => c + 0.4), clicks, 2).ms, 350);
+    eq(C.calResult(clicks.map(c => c - 0.15), clicks, 2).ms, -80);
+  });
+  await t('hits re-round, move by a step and stay in the bar', () => {
+    const f = [0.26, 0.5];
+    eq([C.tapUnits(f, 8), C.tapUnits(f, 16)], [[2, 4], [4, 8]]);
+    eq(C.tapUnits(C.shiftTaps(f, 8, 1), 8), [3, 5]);
+    eq(C.shiftTaps([0.01], 8, -1), null);
+    eq(C.shiftTaps([0.9], 8, 1), null);
+  });
+  await t('marks are corrected, flagged and renamed together', () => {
+    eq(C.markPatch({}, 'Verse', 'start', 10, 0.1, 1), { Verse: 9.9, _cal: { Verse: 1 } });
+    eq(C.markPatch({ _cal: { Verse: 1 } }, 'Verse', 'start', 10, 0, 1), { Verse: 10, _cal: undefined });
+    eq(C.markPatch({ _cal: { Verse: 1 } }, 'Verse', 'end', 20, 0.1, 0.5)._end, { Verse: 19.95 });
+    eq(C.markPatch({}, 'Verse', 'end', 20, 0.1, 1)._end, { Verse: 20 });
+    eq(C.renameMarks({ Verse: 1, _end: { Verse: 2 }, _cal: { Verse: 1 } }, 'Verse', 'Tag'), { Tag: 1, Verse: undefined, _end: { Tag: 2 }, _cal: { Tag: 1 } });
+    eq([C.videoScale(10, 5, 15.3), C.videoScale(10, 5, 16), C.videoScale(10, 5, undefined)], [1.03, 1, 1]);
+  });
+
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   if (fail) { console.log('Failed: ' + failures.join('; ')); process.exit(1); }
 })();

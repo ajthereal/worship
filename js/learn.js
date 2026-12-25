@@ -320,8 +320,7 @@ views.learn = function (v) {
         h('div', { class: 'row' }, btn('btn pri grow', 'Rename', function () {
           var nn = name.value.trim(); if (!nn) { toast('Type a name first.'); return; }
           s.close();
-          var times = WS.marksOf(C.song), patch = {};
-          if (times[b.name] != null) { patch[nn] = times[b.name]; patch[b.name] = undefined; }
+          var patch = W.renameMarks(WS.marksOf(C.song), b.name, nn);
           edit(function (sh) { return W.renameSection(sh, key, nn); });
           WS.setMarks(songId, patch); fresh();
         }), btn('btn bad grow', 'Remove section', function () {
@@ -358,8 +357,39 @@ views.learn = function (v) {
         }),
         btn('', 'Remove chord', function () { putChord(null); }),
         btn('', 'Remove bar', function () { blockEdit(function (bars) { W.barOps.remove(bars, sel.bar); }); ui.sel = null; draw(); }),
+        btn('', 'Bar length', barLenSheet),
+        btn('', addLenLabel(info.rb.meter), function () {
+          var len = W.shortLen(info.rb.meter), done = false;
+          blockEdit(function (bars) { W.barOps.addLen(bars, sel.bar, len); done = true; });
+          if (done) toast('Added a ' + len + ' bar after bar ' + (sel.bar + 1) + '.');
+        }),
         btn('', 'Section…', function () { sectionSheet(sel.key); }),
         btn('', 'Undo', undo)));
+  }
+  function addLenLabel(meter) { var l = W.shortLen(meter); return 'Add ' + (W.parseTime(l).d === 4 ? W.parseTime(l).n + '-beat' : l) + ' bar'; }
+  // only the selected bar changes length; the next one is back in the song's time
+  function barLenSheet() {
+    var info = selInfo(); if (!info) return;
+    var sel = ui.sel, meter = info.rb.meter, sub = info.rb.sub, cur = info.rb.bar.len || null, s;
+    function pick(len) {
+      s.close();
+      var lost = { chords: 0, hits: 0 };
+      blockEdit(function (bars) {
+        var bar = bars[sel.bar]; if (!bar) return;
+        var r = W.setBarLen(bar, len, meter, sub);
+        lost = { chords: Math.max(lost.chords, r.chords), hits: Math.max(lost.hits, r.hits) };
+      });
+      if (W.lostText(lost)) toast(W.lostText(lost), 6000);
+    }
+    function chip(len) { return btn('chip' + (cur === len ? ' on' : ''), W.lenLabel(len, meter), function () { pick(len === meter ? null : len); }, { 'aria-pressed': cur === len ? 'true' : 'false' }); }
+    var list = W.lenChoices(meter);
+    s = sheet([h('h3', { text: 'Length of bar ' + (sel.bar + 1) }),
+      btn('btn block' + (cur ? '' : ' pri'), 'Same as the song (' + meter + ')', function () { pick(null); }),
+      h('div', { class: 'chipgrid lens' }, list.main.map(chip)),
+      list.other.length ? h('div', { class: 'small', text: 'Other' }) : null,
+      list.other.length ? h('div', { class: 'chipgrid lens' }, list.other.map(chip)) : null,
+      h('div', { class: 'small', text: 'It changes everywhere this part plays.' }),
+      btn('btn block', 'Cancel', function () { s.close(); })]);
   }
   function confirmChart() {
     fresh();
@@ -377,6 +407,71 @@ views.learn = function (v) {
     return h('section', { class: 'card2' }, h('h2', { text: t }), h('p', { text: p }), C.song.notes ? h('p', { class: 'notes', text: C.song.notes }) : null);
   }
 
+  /* ---------- tap timing ---------- */
+  function calMs() { var v = WS.lsGet('ws-tap-cal', null); return typeof v === 'number' ? v : null; }
+  // seconds a tap lands after the click it answers: output delay plus this person's own
+  function clickLag() { return Synth.delay() + (calMs() || 0) / 1000; }
+  // In the video a tap and the section start are late by the same amount, so correct only if the start was corrected.
+  function videoLag(name) { return (C.marks._cal || {})[name] ? clickLag() : 0; }
+  // the lag to take off a new start or end mark: none until tap timing is set
+  function markLag() { return calMs() == null ? 0 : clickLag(); }
+  // the click runs on the audio clock; without sound the page clock stands in
+  function clickNow() { return Synth.ctx() ? Synth.now() : performance.now() / 1000; }
+  function heardAt(e, lag) { return W.tapAudioTime(clickNow(), performance.now(), e && e.timeStamp, lag); }
+  function videoAt(e, lag) { return W.tapMediaTime(ui.player.time(), performance.now(), ui.player.playing() ? e && e.timeStamp : null, ui.player.rate, lag); }
+  function flash(el) { if (!el) return; el.classList.add('lit'); setTimeout(function () { el.classList.remove('lit'); }, 160); }
+  var calStop = null;
+  // a steady click to tap along with; the middle difference is saved for this device
+  function calSheet() {
+    stopTap(); if (ui.hit) ui.hit.running = false;
+    draw();
+    var BEAT = 60 / 90, N = 10, SKIP = 2, run = null;
+    var msg = h('p', { class: 'calmsg', 'aria-live': 'polite' });
+    var count = h('div', { class: 'small' });
+    var pad = h('button', { type: 'button', class: 'hitpad calpad', text: 'Tap' });
+    var go = btn('btn pri grow', 'Start', start_);
+    function saved() {
+      var ms = calMs();
+      return ms == null ? 'Not set yet. Press Start, then tap the pad on every click.' : said(ms);
+    }
+    function said(ms) { return 'Your taps land ' + Math.abs(ms) + ' ms ' + (ms < 0 ? 'before' : 'after') + ' the click. The app now corrects this on this device.'; }
+    function stop() { if (run) clearInterval(run.timer); run = null; go.textContent = 'Start'; count.textContent = ''; }
+    function start_() {
+      stop(); Synth.unlock();
+      var t0 = clickNow() + 0.6, clicks = [];
+      for (var i = 0; i < N; i++) clicks.push(t0 + i * BEAT);
+      run = { clicks: clicks, taps: [], next: 0, timer: setInterval(tick, 25) };
+      go.textContent = 'Start again'; msg.textContent = 'Tap on every click.'; tick();
+    }
+    function tick() {
+      if (!run) return;
+      var now = clickNow();
+      while (run.next < N && run.clicks[run.next] < now + 0.2) { Synth.click(run.next % 4 === 0, run.clicks[run.next]); run.next++; }
+      var heard = run.clicks.filter(function (c) { return c <= now; }).length;
+      count.textContent = 'Click ' + heard + ' of ' + N;
+      if (now > run.clicks[N - 1] + BEAT) finish();
+    }
+    function finish() {
+      var r = W.calResult(run.taps, run.clicks, SKIP);
+      stop();
+      if (r.error) { msg.textContent = r.error; return; }
+      if (!WS.lsSet('ws-tap-cal', r.ms)) { msg.textContent = 'This device could not save it. Free some space and try again.'; return; }
+      msg.textContent = said(r.ms);
+    }
+    function tap(e) { flash(pad); if (run) run.taps.push(heardAt(e, Synth.delay())); else msg.textContent = 'Press Start first.'; }
+    pad.addEventListener('pointerdown', function (e) { e.preventDefault(); tap(e); });
+    pad.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tap(e); } });
+    var s = sheet([h('h3', { text: 'Set tap timing' }), msg, count, pad,
+      h('div', { class: 'row' }, go, btn('btn grow', 'Reset', function () {
+        stop(); try { localStorage.removeItem('ws-tap-cal'); } catch (e) { /* ignore */ }
+        msg.textContent = 'Reset. No correction on this device now.';
+      }), btn('btn grow', 'Done', function () { s.close(); })),
+      h('div', { class: 'small', text: 'Do this again when you switch between speaker and headphones.' })]);
+    msg.textContent = saved();
+    s.onclose = function () { stop(); calStop = null; };
+    calStop = function () { s.close(); };
+  }
+
   /* ---------- band hits ---------- */
   function startHit() {
     var info = selInfo();
@@ -384,10 +479,13 @@ views.learn = function (v) {
     ui.hit = { key: ui.sel.key, bar: ui.sel.bar, name: info.b.name, taps: [], fine: (C.sheet.sub || 8) >= 16, running: false, mode: null };
     ui.sel = null; draw();
   }
+  // taps are kept as raw fractions of the bar, so the grid can change after tapping
   function hitGrid() {
-    var info = blockByKey(ui.hit.key), gi = info.from + ui.hit.bar, rb = W.resolveBars(C.sheet)[gi];
-    var sub = ui.hit.fine ? 16 : 8, ti = W.timeInfo(rb.time, sub);
-    return { block: info, gi: gi, ti: ti, sub: sub, us: W.unitSec(C.bpm || 80, ti.bu), bar: ti.units * W.unitSec(C.bpm || 80, ti.bu) };
+    var info = blockByKey(ui.hit.key), gi = info.from + ui.hit.bar, rs = W.resolveBars(C.sheet), rb = rs[gi];
+    var sub = ui.hit.fine ? 16 : 8, ti = W.barTi(rb.bar.len, rb.meter, sub), mt = W.timeInfo(rb.meter, sub);
+    var us = W.unitSec(C.bpm || 80, mt.bu), before = 0;
+    for (var i = info.from; i < gi; i++) before += rs[i].units * W.unitSec(C.bpm || 80, rs[i].mbu);
+    return { block: info, gi: gi, ti: ti, meter: mt, sub: sub, us: us, before: before, bar: ti.units * us };
   }
   function hitStart() {
     var H = ui.hit, g = hitGrid();
@@ -395,46 +493,62 @@ views.learn = function (v) {
     H.taps = []; H.running = true;
     var start = C.marks[H.name];
     if (ready() && typeof start === 'number') {
-      H.mode = 'video'; H.from = start + H.bar * g.bar;
-      ui.player.seek(Math.max(0, H.from - g.bar)); ui.player.play();
+      var k = W.videoScale(sectionLen(g.block), start, (C.marks._end || {})[H.name]);
+      H.mode = 'video'; H.from = start + g.before * k; H.len = g.bar * k;
+      ui.player.seek(Math.max(0, H.from - g.meter.units * g.us)); ui.player.play();
     } else {
-      H.mode = 'click'; H.from = performance.now() / 1000 + 0.15 + g.bar; H.beat = -g.ti.beats;
+      // one bar of the song's time as count-in, then the bar itself
+      H.mode = 'click'; H.from = clickNow() + 0.15 + g.meter.units * g.us; H.len = g.bar; H.beat = -g.meter.beats;
     }
     draw();
   }
-  function hitNow() { var H = ui.hit; return H.mode === 'video' ? ui.player.time() - H.from : performance.now() / 1000 - H.from; }
-  function hitTap() {
+  function hitTap(e) {
     var H = ui.hit, g = hitGrid();
     Synth.unlock();
+    flash(main.querySelector('.hitpanel .hitpad'));
     if (!H.running) { toast('Press Start first.'); return; }
-    var pos = hitNow() / g.us;
+    var at = H.mode === 'video' ? videoAt(e, videoLag(H.name)) : heardAt(e, clickLag());
+    var frac = (at - H.from) / H.len, pos = frac * g.ti.units;
     if (pos < -0.5 || pos > g.ti.units - 0.5) return;
-    var u = Math.max(0, Math.round(pos));
-    if (H.taps.indexOf(u) < 0) H.taps.push(u);
-    if (H.mode === 'click') Synth.click(true);
+    H.taps.push(frac);
     paintHit();
   }
   function paintHit() {
     var el = main.querySelector('.hitprev'); if (!el || !ui.hit) return;
-    var g = hitGrid();
-    el.innerHTML = ui.hit.taps.length ? WS.rhythmSvg(W.hitsToEvents(ui.hit.taps, g.ti.units, g.ti.bu), g.ti.units, g.ti.bu) : '<span>Tapped hits show here.</span>';
+    var g = hitGrid(), at = W.tapUnits(ui.hit.taps, g.ti.units);
+    el.innerHTML = at.length ? WS.rhythmSvg(W.hitsToEvents(at, g.ti.units, g.ti.bu), g.ti.units, g.ti.bu) : '<span>Tapped hits show here.</span>';
+    WS.$$('.hitpanel .nudge', main).forEach(function (b) { b.style.display = at.length ? '' : 'none'; });
+  }
+  function hitNudge(d) {
+    var next = W.shiftTaps(ui.hit.taps, hitGrid().ti.units, d);
+    if (!next) { toast(d < 0 ? 'A hit is already at the start of the bar.' : 'A hit is already at the end of the bar.'); return; }
+    ui.hit.taps = next; paintHit();
   }
   function hitTick() {
-    var H = ui.hit, g = hitGrid(), now = hitNow();
+    var H = ui.hit, g = hitGrid();
     if (H.mode === 'click') {
-      var beatSec = g.ti.bu * g.us, b = Math.floor(now / beatSec + 0.02);
-      if (b >= H.beat && b < g.ti.beats) { if (now >= -g.bar - 0.05) Synth.click((b + g.ti.beats) % g.ti.beats === 0); H.beat = b + 1; }
+      var now = clickNow();
+      while (H.beat < g.ti.beats) {
+        var b = H.beat, t = H.from + b * (b < 0 ? g.meter.bu : g.ti.bu) * g.us;
+        if (t > now + 0.2) break;
+        if (t > now - 0.05) Synth.click(b === 0 || b === -g.meter.beats, t);
+        H.beat++;
+      }
+      if (now > H.from + H.len + 0.15 + clickLag()) { H.running = false; draw(); }
+    } else if (!ready() || ui.player.time() > H.from + H.len + (0.15 + videoLag(H.name)) * ui.player.rate) {
+      H.running = false; if (ready()) ui.player.pause(); draw();
     }
-    if (now > g.bar + 0.15) { H.running = false; if (H.mode === 'video' && ready()) ui.player.pause(); draw(); }
   }
   function hitSave(clear) {
     var H = ui.hit, g = hitGrid();
     if (!clear && !H.taps.length) { toast('Tap at least one hit first.'); return; }
+    var at = W.tapUnits(H.taps, g.ti.units);
     edit(function (sh) {
       if (!clear && H.fine && (sh.sub || 8) < 16) E.rescaleSub(sh, 16);
-      var ti = W.timeInfo(g.ti.time, sh.sub || 8), f = (sh.sub || 8) / g.sub;
+      var rb = W.resolveBars(sh)[g.gi];
+      var ti = W.barTi(rb.bar.len, rb.meter, sh.sub || 8), f = (sh.sub || 8) / g.sub;
       return W.editBlock(sh, H.key, function (bars) {
-        if (bars[H.bar]) bars[H.bar].ev = clear ? [] : W.hitsToEvents(H.taps.map(function (u) { return Math.round(u * f); }), ti.units, ti.bu);
+        if (bars[H.bar]) bars[H.bar].ev = clear ? [] : W.hitsToEvents(at.map(function (u) { return Math.round(u * f); }), ti.units, ti.bu);
       });
     });
     ui.hit = null; draw();
@@ -445,10 +559,12 @@ views.learn = function (v) {
     var el = h('div', { class: 'padbar hitpanel' },
       h('div', { class: 'ph' }, h('b', { text: H.name + ', bar ' + (H.bar + 1) }), h('span', { text: H.running ? (H.mode === 'click' ? 'One bar of click, then tap.' : 'Tap when the bar plays.') : 'Press Start, then tap the rhythm on the big pad.' }), btn('link', 'Close', function () { ui.hit = null; draw(); })),
       h('div', { class: 'hitprev' }),
-      h('button', { type: 'button', class: 'hitpad', text: 'Hit', onpointerdown: function (e) { e.preventDefault(); hitTap(); } }),
-      h('div', { class: 'ops' }, btn('', H.running ? 'Start again' : 'Start', hitStart), btn('', H.fine ? '16ths' : '8ths', function () { H.fine = !H.fine; H.taps = []; H.running = false; draw(); }),
-        btn('', 'Save hits', function () { hitSave(false); }), btn('', 'Remove hits', function () { hitSave(true); })));
-    el.querySelector('.hitpad').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hitTap(); } });
+      h('button', { type: 'button', class: 'hitpad', text: 'Hit', onpointerdown: function (e) { e.preventDefault(); hitTap(e); } }),
+      h('div', { class: 'ops' }, btn('', H.running ? 'Start again' : 'Start', hitStart), btn('', H.fine ? '16ths' : '8ths', function () { H.fine = !H.fine; if (H.running && H.mode === 'video' && ready()) ui.player.pause(); H.running = false; draw(); }),
+        btn('', 'Save hits', function () { hitSave(false); }), btn('', 'Remove hits', function () { hitSave(true); }),
+        btn('nudge', 'Earlier', function () { hitNudge(-1); }), btn('nudge', 'Later', function () { hitNudge(1); }),
+        btn('', 'Set tap timing', calSheet)));
+    el.querySelector('.hitpad').addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hitTap(e); } });
     return el;
   }
 
@@ -457,14 +573,20 @@ views.learn = function (v) {
   function loadDrafts() { return WS.lsGet(draftKey(), {}); }
   function saveDraft() {
     var T = ui.tap, d = loadDrafts();
-    if (T.dirty) d[T.name] = { list: T.list, bars: T.bars, key: C.key };
+    if (T.dirty) d[T.name] = { list: T.list, bars: T.bars, key: C.key, lens: T.lens };
     else delete d[T.name];
     if (Object.keys(d).length) WS.lsSet(draftKey(), d); else { try { localStorage.removeItem(draftKey()); } catch (e) { /* ignore */ } }
   }
   function tapTi() {
     var time = (C.sheet && C.sheet.time) || C.song.time || '4/4';
-    if (C.sheet && ui.tap && ui.tap.key) { var b = blockByKey(ui.tap.key); if (b) time = W.resolveBars(C.sheet)[b.from].time; }
+    if (C.sheet && ui.tap && ui.tap.key) { var b = blockByKey(ui.tap.key); if (b) time = W.resolveBars(C.sheet)[b.from].meter; }
     return W.timeInfo(time, 8);
+  }
+  // the bars on screen, with any odd ones
+  function tapLay() { var T = ui.tap; return W.tapBars(T.lens, T.bars, tapTi().time, 8); }
+  function blockLens(key) {
+    var b = key && blockByKey(key); if (!b) return [];
+    return C.sheet.bars.slice(b.from, b.to + 1).map(function (x) { return x.len || null; });
   }
   function tapChoices() {
     var bl = C.chords ? W.blocks(C.sheet) : [], out = bl.map(function (b) { return { name: b.name, key: b.key, kind: b.kind }; });
@@ -480,16 +602,26 @@ views.learn = function (v) {
     if (d) {
       var s = W.signedShift(d.key, C.key);
       T.list = d.list.map(function (x) { return { at: x.at, sym: s ? W.transposeChordSym(x.sym, s, W.usesFlats(C.key)) : x.sym, pass: 0 }; }); T.bars = d.bars; T.dirty = true;
+      // drafts saved before odd bars have no lengths
+      T.lens = d.lens || blockLens(o.key);
     } else {
       var b = o.key && blockByKey(o.key);
       var f = b ? 8 / (C.sheet.sub || 8) : 1;
       T.list = b ? W.blockTaps(C.sheet, o.key).map(function (x) { return { at: x.at * f, sym: fromStored(x.sym), pass: 0 }; }) : [];
       T.bars = b ? b.to - b.from + 1 : 8;
+      T.lens = blockLens(o.key);
     }
   }
   function useClick() { return !ready(); }
-  function us() { var T = ui.tap; return W.unitSec(T.bpm, tapTi().bu); }
-  function total() { return ui.tap.bars * tapTi().units; }
+  function us() {
+    var T = ui.tap, u = W.unitSec(T.bpm, tapTi().bu), b = T.key && C.sheet && blockByKey(T.key);
+    if (!b || !T.running || T.mode !== 'video') return u;
+    // both ends of the section are marked: use the length the video really has
+    var units = 0, rs = W.resolveBars(C.sheet);
+    for (var i = b.from; i <= b.to; i++) units += rs[i].units * 8 / rs[i].sub;
+    return units === total() ? u * W.videoScale(units * u, T.from, (C.marks._end || {})[T.name]) : u;
+  }
+  function total() { return tapLay().total; }
   function sectionStart() { var t = fresh().marks[ui.tap.name]; return typeof t === 'number' ? t : null; }
   function startTap() {
     var T = ui.tap;
@@ -498,7 +630,7 @@ views.learn = function (v) {
     if (useClick()) {
       T.mode = 'click';
       var u = us() / T.speed;
-      T.t0 = performance.now() / 1000 + 0.15 + tapTi().units * u;
+      T.t0 = clickNow() + 0.15 + tapTi().units * u;
       T.sched = -tapTi().units;
     } else {
       T.mode = 'video';
@@ -520,10 +652,9 @@ views.learn = function (v) {
     var T = ui.tap;
     if (!ready()) return;
     if (!ui.player.playing()) { toast('Play the video, then tap Bar 1 when the ' + T.name + ' starts.'); return; }
-    var t = Math.round(ui.player.time() * 100) / 100, patch = {};
-    patch[T.name] = t;
+    var patch = W.markPatch(C.marks, T.name, 'start', ui.player.time(), markLag(), ui.player.rate);
     WS.setMarks(songId, patch); fresh();
-    T.from = t; T.mode = 'video'; T.running = true; T.pass = 0;
+    T.from = patch[T.name]; T.mode = 'video'; T.running = true; T.pass = 0;
     draw();
   }
   function tapTempo() {
@@ -543,31 +674,45 @@ views.learn = function (v) {
   }
   // chords can sound while tapping only when they would not clash with the recording
   function mayPlay() { var T = ui.tap; return !(T.running && T.mode === 'video' && W.keyboardTranspose(recKey() || C.key, C.key) !== 0); }
-  function padTap(p) {
+  function padTap(p, e) {
     var T = ui.tap;
     Synth.unlock();
     if (mayPlay()) Synth.chord(Synth.chordMidis(p.sym, 48));
     var at = null, pass = 0;
     if (T.running && (T.mode === 'click' || T.from != null)) {
-      var sec = T.mode === 'click' ? (performance.now() / 1000 - T.t0) * T.speed : ui.player.time() - T.from;
-      var q = W.quantizeTap(sec, us(), total(), tapTi().bu, T.upbeat);
+      var sec = T.mode === 'click' ? (heardAt(e, clickLag()) - T.t0) * T.speed : videoAt(e, videoLag(T.name)) - T.from;
+      var lay = tapLay();
+      var q = W.quantizeTap(sec, us(), lay.total, tapTi().bu, T.upbeat, lay.beats);
       if (!q) return;
       at = q.at; pass = T.mode === 'click' ? q.pass : T.pass + q.pass;
     } else if (T.running) { toast('Tap Bar 1 when the ' + T.name + ' starts.'); return; }
     else {
       // not playing: the chosen bar gets it (beat 1, or halfway when the bar is tapped twice), then on to the next bar
-      var units = tapTi().units;
-      at = T.sel * units + (T.half ? units / 2 : 0);
+      var sb = tapLay().bars[T.sel];
+      at = sb.start + (T.half ? Math.floor(sb.units / 2) : 0);
       if (T.sel < T.bars - 1) T.sel++;
       T.half = false;
     }
-    T.hist.push(T.list); if (T.hist.length > 80) T.hist.shift();
+    tapRemember();
     T.list = W.tapPut(T.list, at, p.sym, pass); T.dirty = true; saveDraft();
     paintTapGrid(); paintTapBar();
   }
+  function tapRemember() { var T = ui.tap; T.hist.push({ list: T.list, lens: T.lens.slice() }); if (T.hist.length > 80) T.hist.shift(); }
   function tapUndo() {
     var T = ui.tap; if (!T.hist.length) return;
-    T.list = T.hist.pop(); T.dirty = true; saveDraft(); paintTapGrid(); paintTapBar();
+    var u = T.hist.pop(); T.lens = u.lens.slice(0, T.bars);
+    var len = total(); T.list = u.list.filter(function (x) { return x.at < len; });
+    T.dirty = true; saveDraft(); paintTapGrid(); paintTapBar();
+  }
+  // make the chosen bar shorter or longer; chords after it move with it
+  function tapBarLen(dir) {
+    var T = ui.tap, meter = tapTi().time, i = T.sel, cur = T.lens[i] || null, next = W.lenStep(cur, meter, dir);
+    if (next === cur) { toast(dir < 0 ? 'That is the shortest bar.' : 'That is the longest bar.'); return; }
+    var r = W.tapResize(T.list, tapLay().bars, i, W.barTi(next, meter, 8).units);
+    tapRemember();
+    while (T.lens.length < T.bars) T.lens.push(null);
+    T.lens[i] = next; T.list = r.list; T.half = false; T.dirty = true; saveDraft(); paintTapGrid(); paintTapBar();
+    if (r.removed) toast(W.lostText({ chords: r.removed, hits: 0 }), 6000);
   }
   function commitTap() {
     var T = ui.tap;
@@ -583,9 +728,11 @@ views.learn = function (v) {
       if (created && !C.song.key && songId !== WS.demoId()) { C.song.key = C.key; WS.commitSong(C.song); }
       if (!C.chords) sh.tempo = T.bpm;
       var f = (sh.sub || 8) / 8, semis = W.signedShift(C.key, sh.key), flats = W.usesFlats(sh.key);
+      var len = total() * f;
       var list = T.list.map(function (x) { return { at: Math.round(x.at * f), sym: semis ? W.transposeChordSym(x.sym, semis, flats) : x.sym }; })
-        .filter(function (x) { return x.at < T.bars * tapTi().units * f; });
-      var key = W.commitTaps(sh, T.key, T.name, list, T.bars);
+        .filter(function (x) { return x.at < len; });
+      var lens = []; for (var i = 0; i < T.bars; i++) lens.push(T.lens[i] || null);
+      var key = W.commitTaps(sh, T.key, T.name, list, T.bars, lens);
       WS.saveSheet(songId, sh);
       fresh();
       if (!existing && key) appendToMaps(key);
@@ -600,22 +747,23 @@ views.learn = function (v) {
   }
   function paintTapGrid() {
     var T = ui.tap, el = main.querySelector('.tapgrid'); if (!el) return;
-    var ti = tapTi(), units = ti.units;
+    var lay = tapLay();
     var blk = T.key && C.sheet && blockByKey(T.key), numKey = blk ? W.resolveBars(shownSheet())[blk.from].key : C.key;
     WS.clear(el);
     for (var b = 0; b < T.bars; b++) (function (b) {
-      var bar = h('button', { type: 'button', class: 'tbar' + (!T.running && T.sel === b ? ' sel' + (T.half ? ' half' : '') : ''), 'aria-label': 'Bar ' + (b + 1), onclick: function () { if (T.running) { if (b === 0 && T.mode === 'video' && T.from == null) bar1(); return; } T.half = T.sel === b ? !T.half : false; T.sel = b; paintTapGrid(); paintTapBar(); } });
-      var inBar = T.list.filter(function (x) { return x.at >= b * units && x.at < (b + 1) * units; });
+      var tb = lay.bars[b], units = tb.units;
+      var bar = h('button', { type: 'button', class: 'tbar' + (!T.running && T.sel === b ? ' sel' + (T.half ? ' half' : '') : ''), 'aria-label': 'Bar ' + (b + 1) + (tb.odd ? ', ' + tb.time : ''), onclick: function () { if (T.running) { if (b === 0 && T.mode === 'video' && T.from == null) bar1(); return; } T.half = T.sel === b ? !T.half : false; T.sel = b; paintTapGrid(); paintTapBar(); } });
+      var inBar = T.list.filter(function (x) { return x.at >= tb.start && x.at < tb.start + units; });
       inBar.forEach(function (x) {
-        var u = x.at - b * units, ch = WS.chordEl(x.sym, numKey);
+        var u = x.at - tb.start, ch = WS.chordEl(x.sym, numKey);
         ch.style.left = (4 + u / units * 84) + '%';
         if (inBar.length > 2) ch.classList.add('small');
-        if (u % ti.bu === ti.bu - 1) ch.insertBefore(h('i', { class: 'push', text: '‹' }), ch.firstChild);
+        if (u % tb.bu === tb.bu - 1 && tb.bu > 1) ch.insertBefore(h('i', { class: 'push', text: '‹' }), ch.firstChild);
         add(bar, ch);
       });
       var beats = h('span', { class: 'beats', 'aria-hidden': 'true' });
-      for (var q = 0; q < ti.beats; q++) add(beats, h('i'));
-      add(bar, beats); add(el, bar);
+      for (var q = 0; q < tb.beats; q++) add(beats, h('i'));
+      add(bar, beats); if (tb.odd) add(bar, h('span', { class: 'odd', text: tb.time })); add(el, bar);
     })(b);
   }
   function paintTapBar() {
@@ -631,12 +779,19 @@ views.learn = function (v) {
     el2.classList.toggle('open', !!T.more);
     add(el2, btn('tb', 'Speed ' + Math.round(T.speed * 100) + '%', function () { var was = T.running; stopTap(); T.speed = T.speed === 1 ? 0.75 : 1; if (was) startTap(); else draw(); }),
       btn('tb', T.upbeat ? 'Upbeats on' : 'On the beat', function () { T.upbeat = !T.upbeat; paintTapBar(); }, { 'aria-pressed': T.upbeat ? 'true' : 'false' }),
-      h('span', { class: 'bars-n' }, btn('tb', '−', function () { if (T.bars > 1) { var cut = (T.bars - 1) * tapTi().units; if (T.list.some(function (x) { return x.at >= cut; })) { toast('The last bar has chords. Undo them or keep the bar.'); return; } T.bars--; T.dirty = true; saveDraft(); draw(); } }, { 'aria-label': 'One bar less' }),
-        h('span', { text: T.bars + ' bars' }), btn('tb', '+', function () { T.bars++; T.dirty = true; saveDraft(); draw(); }, { 'aria-label': 'One bar more' })),
+      h('span', { class: 'bars-n' }, btn('tb', '−', function () { if (T.bars > 1) { var cut = tapLay().bars[T.bars - 1].start; if (T.list.some(function (x) { return x.at >= cut; })) { toast('The last bar has chords. Undo them or keep the bar.'); return; } T.bars--; T.lens = T.lens.slice(0, T.bars); if (T.sel >= T.bars) T.sel = T.bars - 1; T.dirty = true; saveDraft(); draw(); } }, { 'aria-label': 'One bar less' }),
+        h('span', { text: T.bars + ' bars' }), btn('tb', '+', function () { T.lens = T.lens.slice(0, T.bars); T.bars++; T.dirty = true; saveDraft(); draw(); }, { 'aria-label': 'One bar more' })),
       h('span', { class: 'bars-n' }, h('span', { text: T.bpm + ' BPM' }), btn('tb', 'Tap tempo', tapTempo)),
-      !T.running && T.list.some(function (x) { return Math.floor(x.at / tapTi().units) === T.sel; }) ? btn('tb', 'Clear bar ' + (T.sel + 1), function () {
-        var u = tapTi().units; T.hist.push(T.list); T.list = T.list.filter(function (x) { return Math.floor(x.at / u) !== T.sel; }); T.dirty = true; saveDraft(); paintTapGrid(); paintTapBar();
+      !T.running ? h('span', { class: 'bars-n barlen' }, btn('tb', '−', function () { tapBarLen(-1); }, { 'aria-label': 'Make bar ' + (T.sel + 1) + ' shorter' }),
+        h('span', { text: 'Bar ' + (T.sel + 1) + ': ' + W.lenLabel(T.lens[T.sel], tapTi().time) }), btn('tb', '+', function () { tapBarLen(1); }, { 'aria-label': 'Make bar ' + (T.sel + 1) + ' longer' })) : null,
+      btn('tb', 'Set tap timing', calSheet),
+      !T.running && inSel().length ? btn('tb', 'Clear bar ' + (T.sel + 1), function () {
+        var gone = inSel(); tapRemember(); T.list = T.list.filter(function (x) { return gone.indexOf(x) < 0; }); T.dirty = true; saveDraft(); paintTapGrid(); paintTapBar();
       }) : null);
+  }
+  function inSel() {
+    var sb = tapLay().bars[ui.tap.sel];
+    return sb ? ui.tap.list.filter(function (x) { return x.at >= sb.start && x.at < sb.start + sb.units; }) : [];
   }
   function tapMessage() {
     var T = ui.tap, el = main.querySelector('.tapmsg'); if (!el) return;
@@ -665,19 +820,22 @@ views.learn = function (v) {
       h('div', { class: 'tapbar' }),
       h('div', { class: 'pads tap' }, pads.map(function (p, i) {
         var el = h('button', { type: 'button', class: 'pad' + (i < 4 ? ' ink' : '') }, h('span', { class: 'n', text: p.n }), h('span', { class: 'c', text: p.name }));
-        el.addEventListener('pointerdown', function (e) { e.preventDefault(); el.classList.add('lit'); setTimeout(function () { el.classList.remove('lit'); }, 160); padTap(p); });
-        el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); padTap(p); } });
+        el.addEventListener('pointerdown', function (e) { e.preventDefault(); flash(el); padTap(p, e); });
+        el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); padTap(p, e); } });
         return el;
       })));
   }
   function tapTick() {
-    var T = ui.tap, ti = tapTi(), u = us(), len = total(), pos, k;
+    var T = ui.tap, ti = tapTi(), u = us(), lay = tapLay(), len = lay.total, pos, k;
     if (T.mode === 'click') {
-      var eu = u / T.speed, now = performance.now() / 1000;
+      var eu = u / T.speed, now = clickNow();
       pos = (now - T.t0) / eu;
       while (T.sched < pos + 0.6) {
         k = T.sched;
-        if (((k % ti.bu) + ti.bu) % ti.bu === 0) Synth.click(((k % ti.units) + ti.units) % ti.units === 0, Synth.now() + Math.max(0, (k - pos) * eu));
+        // count-in is one bar of the song's time, then every bar has its own beats
+        var bar = k < 0 ? { start: -ti.units, bu: ti.bu } : lay.bars[W.barAtUnit(lay.bars, k % len)];
+        var off = k < 0 ? k + ti.units : (k % len) - bar.start;
+        if (off % bar.bu === 0) Synth.click(off === 0, T.t0 + k * eu);
         if (k >= 0) {
           var m = k % len, ps = Math.floor(k / len), ev = T.list.filter(function (x) { return x.at === m; })[0];
           if (ev && ev.pass !== ps) Synth.chord(Synth.chordMidis(ev.sym, 48));
@@ -692,13 +850,17 @@ views.learn = function (v) {
       pos = (ui.player.time() - T.from) / u;
       if (pos >= len && ui.player.playing()) { T.pass++; ui.player.seek(T.from); pos = 0; }
     }
-    var beat = pos < 0 ? -1 : Math.floor((pos % len) / ti.bu);
+    var beat = -1;
+    if (pos >= 0) lay.beats.forEach(function (at, i) { if (pos % len >= at) beat = i; });
     if (beat !== T.beat) {
       T.beat = beat;
       var bars = WS.$$('.tbar', main);
+      var first = 0;
       bars.forEach(function (b, bi) {
-        b.classList.toggle('cur', beat >= 0 && Math.floor(beat / ti.beats) === bi);
-        WS.$$('.beats i', b).forEach(function (q, qi) { q.classList.toggle('on', beat === bi * ti.beats + qi); });
+        var n = lay.bars[bi].beats, from = first;
+        first += n;
+        b.classList.toggle('cur', beat >= from && beat < from + n);
+        WS.$$('.beats i', b).forEach(function (q, qi) { q.classList.toggle('on', beat === from + qi); });
       });
     }
   }
@@ -715,7 +877,7 @@ views.learn = function (v) {
   function sectionLen(b) {
     var rs = W.resolveBars(C.sheet), t = 0;
     if (!C.bpm) return 0;
-    for (var i = b.from; i <= b.to; i++) t += rs[i].units * W.unitSec(C.bpm, rs[i].bu);
+    for (var i = b.from; i <= b.to; i++) t += rs[i].units * W.unitSec(C.bpm, rs[i].mbu);
     return t;
   }
   // {start, end} in seconds from the saved section times; either can be null
@@ -734,12 +896,9 @@ views.learn = function (v) {
   function markTime(which) {
     if (!ready()) { toast('This needs the video or the audio.'); return; }
     if (!ui.player.playing()) { toast('Play it, then tap right as the part ' + (which === 'start' ? 'starts.' : 'ends.')); return; }
-    var b = loopBlock(), t = Math.round(ui.player.time() * 100) / 100, patch = {};
-    if (which === 'start') { patch[b.name] = t; var e0 = Object.assign({}, C.marks._end); delete e0[b.name]; patch._end = Object.keys(e0).length ? e0 : undefined; }
-    else {
-      if (!(t > C.marks[b.name])) { toast('The end has to be after the start.'); return; }
-      var e = Object.assign({}, C.marks._end); e[b.name] = t; patch._end = e;
-    }
+    var b = loopBlock(), patch = W.markPatch(C.marks, b.name, which, ui.player.time(), markLag(), ui.player.rate);
+    if (which === 'start') { var e0 = Object.assign({}, C.marks._end); delete e0[b.name]; patch._end = Object.keys(e0).length ? e0 : undefined; }
+    else if (!(patch._end[b.name] > C.marks[b.name])) { toast('The end has to be after the start.'); return; }
     WS.setMarks(songId, patch); fresh(); ui.loops = 0; draw();
   }
   function gotPart() {
@@ -800,7 +959,11 @@ views.learn = function (v) {
       ui.player.seek(r.start); t = r.start;
     }
     var end = r.end || r.start + sectionLen(r.b), els = WS.$$('.loopbars .bar', main);
-    var k = end > r.start ? Math.floor((t - r.start) / (end - r.start) * els.length) : -1;
+    // bars take their real share of the section, so an odd bar moves on sooner
+    var rs = W.resolveBars(C.sheet).slice(r.b.from, r.b.to + 1), secs = rs.map(function (x) { return x.units / x.mbu; });
+    var all = secs.reduce(function (a, x) { return a + x; }, 0), k = -1, acc = 0;
+    var at = end > r.start ? (t - r.start) / (end - r.start) * all : -1;
+    if (at >= 0 && at < all) for (k = 0; k < secs.length - 1; k++) { acc += secs[k]; if (at < acc - 1e-9) break; }
     els.forEach(function (el, i) { el.classList.toggle('cur', i === k); });
   }
 
@@ -898,7 +1061,7 @@ views.learn = function (v) {
   }
   var off = WS.on('data', onData), off2 = WS.on('audio', onData), off3 = WS.on('resize', function () { drawPanels(); });
   WS.onLeave(function () {
-    stopTap(); ui.dead = true; clearInterval(timer); off(); off2(); off3();
+    stopTap(); if (calStop) calStop(); ui.dead = true; clearInterval(timer); off(); off2(); off3();
     destroyPlayer();
   });
 

@@ -119,9 +119,11 @@ WS.viewTranscribe = function (v) {
     if (T.heard) add(gtools, h('span', { class: 'small', text: 'Chords heard in the audio: ' + T.heard.keyName + ', about ' + Math.round(T.heard.bpm) + ' BPM' }));
     else add(gtools, h('button', { class: 'btn sm', text: T.analysing ? 'Listening…' : 'Suggest chords', disabled: T.analysing ? true : null, onclick: runAnalysis }));
   }
+  // beats in each bar, so an odd bar takes less room on the beat grid
+  function beatList() { return W.resolveBars(T.sheet).map(function (r) { return r.units / r.mbu; }); }
   function tempoLabel() {
     if (!T.grid || T.grid.b.length < 2) return '';
-    var beats = W.timeInfo(T.sheet.time, T.sheet.sub).beats, bar = T.grid.b[1] - T.grid.b[0];
+    var beats = beatList()[0], bar = T.grid.b[1] - T.grid.b[0];
     return Math.round(60 / bar * beats * 10) / 10 + ' BPM';
   }
   function barBeats() { return W.timeInfo(T.sheet.time, T.sheet.sub).beats; }
@@ -133,7 +135,7 @@ WS.viewTranscribe = function (v) {
   }
   function nudgeTempo(d) {
     if (!T.grid) return;
-    var beats = barBeats(), cur = 60 / (T.grid.b[1] - T.grid.b[0]) * beats;
+    var beats = beatList(), cur = 60 / (T.grid.b[1] - T.grid.b[0]) * beats[0];
     // keep the selected bar fixed in time while the spacing changes
     var tSel = T.grid.b[T.sel];
     var g = W.gridSetTempo(T.grid, cur + d, beats);
@@ -165,7 +167,7 @@ WS.viewTranscribe = function (v) {
       if (!T.grid || gridOnly === true) {
         // the analysis bar grid, stretched out to the number of bars in the sheet
         T.grid = W.gridFromAnalysis(a, Math.max(nBars(), a.bars.length ? Math.min(a.bars.length, nBars()) : nBars()));
-        if (T.grid && T.grid.b.length < nBars()) { var g2 = W.gridFromTempo(a.bpm, first, nBars(), barBeats(), a.duration); T.grid = g2; }
+        if (T.grid && T.grid.b.length < nBars()) { var g2 = W.gridFromTempo(a.bpm, first, nBars(), beatList(), a.duration); T.grid = g2; }
         saveGrid();
       }
       ps.s.close(); redraw(); toast('Done. Chords heard are shown as suggestions in the bar grid.');
@@ -534,6 +536,7 @@ WS.viewTranscribe = function (v) {
       h('div', { class: 'row', style: { flexWrap: 'wrap' } }, toggle('Double bar line', 'double'), toggle('Final bar line', 'final'), toggle('Segno', 'segno'), toggle('Coda', 'coda'), toggle('Fine', 'fine')),
       field('Jump', selectField('ds', [['', 'None'], ['D.S. al Coda', 'D.S. al Coda'], ['D.S. al Fine', 'D.S. al Fine'], ['D.C. al Fine', 'D.C. al Fine'], ['D.C. al Coda', 'D.C. al Coda'], ['To Coda', 'To Coda']])),
       h('div', { class: 'kv' }, field('Key changes here', selectField('key', keyOpts)), field('Time changes here', selectField('time', timeOpts, function () { resetBarForTime(bi); }))),
+      field('This bar only', lenSelect()),
       h('div', { class: 'kv' }, field('Dynamics', selectField('dyn', [['', 'None'], ['pp', 'pp'], ['p', 'p'], ['mp', 'mp'], ['mf', 'mf'], ['f', 'f'], ['ff', 'ff']])), field('Hairpin', selectField('hairpin', [['', 'None'], ['<', 'Louder <'], ['>', 'Softer >']]))),
       h('div', { class: 'kv' }, field('Text cue under the bar', textField('text', 'Band stop')), field('Who plays (line label)', textField('who', 'All, Bass+Gtr'))),
       field('Tempo changes here (BPM)', (function () { var i2 = h('input', { type: 'number', value: bar.tempo || '', inputmode: 'numeric', placeholder: 'No change' }); i2.addEventListener('change', function () { snapshot(); if (Number(i2.value)) bar.tempo = Number(i2.value); else delete bar.tempo; changed(true); refreshAll(); }); return i2; })()),
@@ -549,6 +552,19 @@ WS.viewTranscribe = function (v) {
         btn('Delete bar', function () { op(function () { E.deleteBars(T.sheet, bi, bi); T.sel = Math.min(T.sel, nBars() - 1); }); s2.close(); refreshAll(); }, 'bad')),
       h('button', { class: 'btn pri block', text: 'Done', onclick: function () { s2.close(); } }));
     function btn(t, fn, cls) { return h('button', { class: 'btn sm ' + (cls || ''), type: 'button', text: t, onclick: fn }); }
+    function lenSelect() {
+      var sel = h('select', { 'aria-label': 'Length of this bar only' }), list = W.lenChoices(rb.meter);
+      [''].concat(list.main.filter(function (x) { return x !== rb.meter; }), list.other).forEach(function (x) { sel.appendChild(h('option', { value: x, text: x ? x : 'Same as the song (' + rb.meter + ')' })); });
+      if (bar.len && !sel.querySelector('option[value="' + bar.len + '"]')) sel.appendChild(h('option', { value: bar.len, text: bar.len }));
+      sel.value = bar.len || '';
+      sel.addEventListener('change', function () {
+        snapshot();
+        var lost = W.setBarLen(T.sheet.bars[bi], sel.value || null, rb.meter, rb.sub);
+        T.cell = Math.min(T.cell, W.resolveBars(T.sheet)[bi].units - 1); changed(true); refreshAll();
+        if (W.lostText(lost)) toast(W.lostText(lost), 6000);
+      });
+      return sel;
+    }
     s2 = sheet(body);
   }
   function resetBarForTime(bi) {

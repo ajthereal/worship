@@ -168,7 +168,17 @@ svg.up { width: .55em; height: .55em; flex: none; }
 .pad.on { background: var(--on); color: var(--onink); }
 .chipgrid { display: flex; flex-wrap: wrap; gap: 6px; }
 .hitpad { height: 110px; border-radius: 14px; background: var(--on); color: var(--onink); font-size: 26px; font-weight: 900; touch-action: none; -webkit-user-select: none; user-select: none; }
-.hitpad:active { background: #FFC22E; color: #1A1B35; }
+.hitpad:active, .hitpad.lit { background: #FFC22E; color: #1A1B35; }
+.hitpanel .ops { flex-wrap: wrap; overflow: visible; }
+.calpad { height: 150px; flex: none; }
+.calmsg { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.35; }
+.chipgrid.lens .chip { min-height: 44px; min-width: 84px; }
+.chipgrid.lens .chip.on { background: var(--on); color: var(--onink); }
+/* a bar with its own length: a small badge in the top corner, out of the flow so rows keep their height */
+.bar.has-odd, .tbar { position: relative; }
+.odd { position: absolute; top: 0; right: 0; z-index: 1; padding: 0 3px; border-radius: 0 0 0 5px; background: var(--ink); color: var(--bg); font-size: 11px; font-weight: 800; font-style: normal; line-height: 13px; pointer-events: none; }
+.sblk .odd { background: #FFC22E; color: #1A1B35; font-size: 14px; line-height: 17px; padding: 0 5px; }
+@media (min-width: 600px) { .sblk .odd { font-size: 20px; line-height: 24px; padding: 0 8px; } }
 .hitprev { min-height: 40px; background: var(--card); border-radius: 10px; padding: 4px 8px; color: var(--mut); display: flex; align-items: center; font-size: 14px; }
 .hitprev svg { height: 34px; max-width: 100%; overflow: visible; }
 
@@ -262,7 +272,8 @@ svg.up { width: .55em; height: .55em; flex: none; }
   .tapmore { display: inline-flex; }
   .tapview { position: relative; gap: 5px; }
   .tapbar2 { display: none; }
-  .tapbar2.open { display: flex; position: absolute; left: 0; right: 0; top: 49px; order: 0; z-index: 5; background: var(--seg); border-radius: 14px; padding: 10px; box-shadow: 0 6px 18px rgba(20,20,50,.25); }
+  /* in the flow under Start and ⋯, so it never covers them or the bars; the pads move down while it is open */
+  .tapbar2.open { display: flex; background: var(--seg); border-radius: 14px; padding: 10px; }
   .tapbar2.open .tb { background: var(--card); }
   .learn.tapping .lr-video.nolink, .learn.tapping .lr-video.failed { max-height: 200px; overflow-y: auto; }
   .learn.tapping .lr-video .lr-msg { padding: 8px 14px; gap: 6px; }

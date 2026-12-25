@@ -46,7 +46,7 @@ API: `GET url?token=T&name=<tab>` returns `{rows:[...]}` or `{error:'token'|'ser
 Tab `wsongs`, columns: `id, title, artist, key, bpm, time, chart, yt, marks, notes, patch, updated, deleted, audio, audioName, grid`
 - `key` is the key the chart is written in. `time` like `4/4` (text). `yt` is one YouTube link per line, optional label after a space. `marks` is JSON, section name to seconds. `patch` is the keyboard sound. `updated` is ISO. `audio` is a Drive file id (the audio file itself never goes through the Sheet), `audioName` its name, `grid` is the beat grid JSON `{b:[bar start seconds], end}`. `chart` is the old text chart, kept only so old songs migrate into a lead sheet on first open. `deleted` is `1` for a tombstone.
 
-`marks` also holds, beside section name to start seconds: `_src` (`book`, `web`, `checked`, `tapped`), `_ok` (AJ pressed "Chords are right"), `_end` (name to loop end seconds), `_rk` (key of the recording), `_map` (usual song map, list of `{n: blockKey, up?}`). Keys starting with `_` are not sections. Keep unknown ones when writing.
+`marks` also holds, beside section name to start seconds: `_src` (`book`, `web`, `checked`, `tapped`), `_ok` (AJ pressed "Chords are right"), `_end` (name to loop end seconds), `_rk` (key of the recording), `_map` (usual song map, list of `{n: blockKey, up?}`). `_cal` (name to 1: that section's start was saved with tap timing taken off; its end then is too). Keys starting with `_` are not sections. Keep unknown ones when writing. Renaming a section moves its start, `_end` and `_cal` together (`renameMarks`).
 
 Tab `wsets`, columns: `id, date, name, items, raw, updated, deleted`
 - `date` is `yyyy-mm-dd`. `raw` is the pasted WhatsApp text. `items` is a JSON array:
@@ -94,7 +94,7 @@ Stored in `wsheets` as JSON, edited in Learn and in Full sheet (`js/transcribe.j
         ev:[{at, d, k:'s'|'h'|'n'|'r', a, tie, p}]}]}
 ```
 
-- `sub` is units per whole note (8 = eighths, 16 = sixteenths). `at` and `d` are in units from the bar start. `ch` are chord symbols. `ev` is the band rhythm: `s` slash comp, `h` hit, `n` pitched note or voicing (`p` is a list like `['C4','E4']`), `r` rest. `a` is the accent: `>`, `^` (marcato) or `.`. `tie` ties into the next event. A push is a one-unit hit tied into the next beat, with the chord one unit early.
+- `sub` is units per whole note (8 = eighths, 16 = sixteenths). `at` and `d` are in units from the bar start. `ch` are chord symbols. `len` (for example `'2/4'`) is the length of this one bar only; the next bar is back in the meter in force (`time` changes the meter from that bar on, `len` does not). `resolveBars` gives `odd: true`, plus `meter` and `mbu` (the meter in force; BPM counts in `mbu`). `blocks` treats different lengths as different parts. In a section, Learn has "Bar length" and "Add 2-beat bar"; Tap in has − and + for the chosen bar (drafts keep `lens`); Full sheet bar options has "This bar only". Odd bars show a small badge (`WS.barEl`, chord grid, Tap in) and their time signature in the staff view. The audio analyzer still assumes equal bars. `ev` is the band rhythm: `s` slash comp, `h` hit, `n` pitched note or voicing (`p` is a list like `['C4','E4']`), `r` rest. `a` is the accent: `>`, `^` (marcato) or `.`. `tie` ties into the next event. A push is a one-unit hit tied into the next beat, with the chord one unit early.
 - `mark` is the rehearsal letter, `label` the section name. `ending` is `'1.'` or `'2.'`. `ds` is the jump text (D.S. al Coda and so on). `key`, `time`, `tempo` on a bar are changes from that bar on. Chords are stored in the key in force at that bar.
 - Transposing shifts every chord, pitch and key change by the same number of semitones. Spelling follows the key in force (F, Bb, Eb, Ab, Db, Gb and their relative minors use flats, others sharps). Nashville numbers are relative to the key in force and do not change when transposing.
 - Section names: Reff and Ref = Chorus, Bait = Verse, Pre-Reff = Pre-Chorus, Ending = Outro. Chorus-only items show the Chorus and Tag sections.
@@ -104,12 +104,17 @@ Stored in `wsheets` as JSON, edited in Learn and in Full sheet (`js/transcribe.j
 One token per beat, separated by spaces. Enter goes to the next bar. Many bars can be pasted at once.
 
 - `E` chord with comp slashes. `E!` chord as a hit. `!` a hit with no new chord. `^B/D#` push (chord one unit early, tied). `.` hold (comp: a new slash on the beat, hit: lengthened). `r` rest. `A,B` splits a beat in two (four in 16ths). `%` repeat the previous bar. `N.C.` no chord.
+- `<2/4>` at the start of a bar: only this bar has that length (`bar.len`). Written back by the serializer. Typing in an odd bar without the token keeps its length; a pasted run of bars without it gives normal bars.
 - Bar lines `|`, `||`, `|:`, `:|`, `|]`. `[A Intro]` before a bar is a rehearsal mark with a name. `1.` and `2.` start endings. `(text)` is a cue under the bar and is never transposed.
 - Pitched lines and voicings are not typed. They are added in the bar grid with the piano or a MIDI keyboard.
 
 ### Old text charts
 
 Songs written before the lead sheet have `chart` text (`[Section] | E | B | C#m |` lines, `xN` repeats, `>> F` modulations). `chartToSheet` converts them in memory when the song is opened. No `wsheets` row is written until the chart is edited. The text is left in the Sheet untouched.
+
+## Tap timing
+
+Taps (Tap in pads, band hits) are timed from the pointer event's `timeStamp` (`eventPerf`), mapped to the audio or media clock, minus the output delay (`ctx.outputLatency`, else `baseLatency`) and the personal correction. Clicks are scheduled ahead on the AudioContext clock. "Set tap timing" (hit panel, Tap in ⋯ row) measures the personal correction in ms and keeps it per device in localStorage `ws-tap-cal` (-80 to 350). In video mode hits, chords and section marks are corrected only as described for `_cal` above; uncorrected marks and uncorrected taps are late by the same amount and cancel. If a section's start and end marks are within 4% of the BPM length, that real length is used. The video clock in `player.js` stands still after a seek or while buffering.
 
 ## Share link
 

@@ -33,9 +33,11 @@ P.stop = function () {
   P.el = null; emit('state');
 };
 P.playing = function () { return !!(P.el && !P.el.paused) || P.counting; };
+// beats in grid bar i; odd bars have their own number
+P.beatsOf = function (i) { return (P.list && P.list[i]) || P.beats; };
 P.beatSec = function () {
   var g = P.grid; if (!g || g.b.length < 2) return 0.6 / Math.max(0.4, P.speed);
-  return (g.b[1] - g.b[0]) / P.beats / Math.max(0.4, P.speed);
+  return (g.b[1] - g.b[0]) / P.beatsOf(0) / Math.max(0.4, P.speed);
 };
 P.setSpeed = function (s) { P.speed = Math.max(0.4, Math.min(1, Math.round(s * 100) / 100)); if (P.el) P.el.playbackRate = P.speed; emit('speed'); };
 P.setLoop = function (l) { P.loop = l; P.loops = 0; emit('loop'); };
@@ -73,7 +75,7 @@ P.tick = function () {
   if (P.click && P.grid && !el.paused) {
     var g = W.gridBarAt(P.grid, t);
     if (g.bar >= 0) {
-      var beat = Math.floor(g.frac * P.beats + 0.02), key = g.bar * 16 + beat;
+      var beat = Math.floor(g.frac * P.beatsOf(g.bar) + 0.02), key = g.bar * 16 + beat;
       if (key !== P.lastBeat) { P.lastBeat = key; Synth.click(beat === 0); }
     }
   }
@@ -305,6 +307,7 @@ WS.viewPractice = function (v) {
             el.addEventListener('loadedmetadata', function () { if (t) el.currentTime = Math.min(t, el.duration || t); if (wasPlaying) P.play(); });
           }
           P.beats = sh0 ? W.timeInfo(sh0.time, sh0.sub).beats : 4;
+          P.list = sh0 ? W.resolveBars(sh0).map(function (r) { return r.units / r.mbu; }) : null;
           drawPlay(); drawKey();
           return A.peaks(song.audio, 3000).then(function (p) { st.wave = p.p; st.dur = p.dur; drawWave(); });
         });

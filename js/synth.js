@@ -155,6 +155,8 @@ var Synth = {
     o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.07);
   },
   now: function () { return ctx ? ctx.currentTime : 0; },
+  // seconds between scheduling a sound and hearing it
+  delay: function () { return window.WCore.outputDelay(ctx); },
   ctx: function () { return ac(); },
   master: function () { ac(); return master; },
   // MIDI note numbers of a chord symbol, around middle C

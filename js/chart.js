@@ -95,6 +95,8 @@ WS.barEl = function (rb, o) {
     });
   }
   add(el, line);
+  // a bar with its own length says so in the top corner
+  if (rb.odd) { el.classList.add('has-odd'); add(el, h('span', { class: 'odd', text: rb.time, 'aria-label': 'This bar is ' + rb.time })); }
   if (bar.text) add(el, h('div', { class: 'cue-t', text: bar.text }));
   if (W.hasHits(bar)) add(el, h('div', { class: 'hits', html: WS.rhythmSvg(bar.ev, rb.units, rb.bu) }));
   return el;

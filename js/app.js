@@ -231,6 +231,7 @@ WS.helpSheet = function () {
     '<p><code>.</code> holds. <code>r</code> rest. <code>!</code> after a chord is a hit, alone it is a hit with no new chord. <code>^</code> before a chord is a push. <code>,</code> splits a beat in two (or four in 16ths).</p>' +
     '<pre>[A Intro] |: E . . . | A . . . :|\n[B Verse] | 1. B . . . | 2. C . . . |]\n| E . . . (Band stop) |</pre>' +
     '<p>Bar lines: <code>|</code> <code>||</code> <code>|:</code> <code>:|</code> <code>|]</code>. A <code>[A Name]</code> before a bar starts a rehearsal mark. <code>1.</code> and <code>2.</code> are endings. Text in brackets is a cue under the bar.</p>' +
+    '<pre>&lt;2/4&gt; A B        only this bar has 2 beats</pre>' +
     '<p>Pitched lines and voicings are added in the bar grid with the piano or a MIDI keyboard, not by typing.</p>';
   var s = sheet([el, h('button', { class: 'btn block', text: 'Close', onclick: function () { s.close(); } })]);
 };

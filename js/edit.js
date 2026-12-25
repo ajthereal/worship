@@ -193,13 +193,16 @@ E.palette = function (keyStr) {
 /* typed text -> bar */
 E.applyText = function (sheet, bi, text) {
   var rb = rbOf(sheet, bi), bar = sheet.bars[bi];
-  var r = W.parseBarText(text, ctxOf(rb));
+  // typing in an odd bar keeps its length; change it in Bar options or with a new <n/d>
+  if (bar.len && !/<[^>]*>/.test(text)) text = '<' + bar.len + '> ' + text;
+  var r = W.parseBarText(text, rb);
   if (r.errors.length) return { ok: false, errors: r.errors, warnings: r.warnings };
   var nb = r.bar;
   // keep pitches of events that did not change
   var oldEv = (bar.ev || []).filter(function (e) { return e.p; });
   bar.ch = nb.ch; bar.ev = nb.ev;
   if (nb.rep) bar.rep = nb.rep; else delete bar.rep;
+  if (nb.len) { bar.len = nb.len; delete bar.pickup; delete bar.units; } else delete bar.len;
   if (nb.mark) { bar.mark = nb.mark === '*' ? (bar.mark || nextMark(sheet, bi)) : nb.mark; if (nb.label) bar.label = nb.label; }
   if (nb.ending) bar.ending = nb.ending;
   if (nb.text) bar.text = nb.text;
@@ -221,7 +224,7 @@ E.pasteParsed = function (sheet, bi, bars, replace) {
     if (replace && idx < sheet.bars.length) {
       var old = sheet.bars[idx];
       var merged = Object.assign({}, old, nb);
-      ['mark', 'label', 'repStart', 'repEnd', 'ending', 'double', 'final', 'text', 'rep'].forEach(function (key) { if (!(key in nb)) delete merged[key]; });
+      ['mark', 'label', 'repStart', 'repEnd', 'ending', 'double', 'final', 'text', 'rep', 'len'].forEach(function (key) { if (!(key in nb)) delete merged[key]; });
       // keep key/time/tempo/dyn from the old bar when the paste did not set them
       sheet.bars[idx] = merged;
     } else sheet.bars.splice(idx, 0, nb);
