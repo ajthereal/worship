@@ -1141,15 +1141,18 @@ function chordDisplay(s, o) {
   var p = chordParts(s, o);
   return p.nc ? 'N.C.' : p.root + p.acc + p.minor + p.sup + (p.bass ? '/' + p.bass + p.bassAcc : '');
 }
-// Chord as scale numbers, relative to the major key (the relative major in a minor key). Same pieces as chordParts
-// so it is drawn the same way: root is the degree, sup the extension, bass a degree. 1, 2m, 5 sup 7, 5/7, ♭7.
+// Chord as Roman numerals, relative to the major key (the relative major in a minor key). Same pieces as chordParts
+// so it is drawn the same way: root is the numeral, sup the extension, bass a numeral. I, ii, V sup 7, V/VII, ♭VII.
+var NUMERAL = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V', 6: 'VI', 7: 'VII' };
+function numeral(pc, ref) { var d = degree(pc, ref); return d.slice(0, -1).replace('b', '♭').replace('#', '♯') + NUMERAL[d.slice(-1)]; }
 function nashParts(s, keyStr, o) {
   var p = chordParts(s, o), c = chordRoot(s), k = parseKey(keyStr);
   if (p.nc || !c || !k) return p;
   var ref = relMajorRoot(k.root, k.minor);
-  var deg = function (pc) { return degree(pc, ref).replace('b', '♭').replace('#', '♯'); };
-  p.root = deg(c.root); p.acc = ''; p.bassAcc = '';
-  p.bass = c.bass >= 0 ? deg(c.bass) : '';
+  p.root = numeral(c.root, ref); p.acc = ''; p.bassAcc = '';
+  if (p.minor || /^[°ø]/.test(p.sup)) p.root = p.root.replace(/[IV]+$/, function (x) { return x.toLowerCase(); });
+  p.minor = '';
+  p.bass = c.bass >= 0 ? numeral(c.bass, ref) : '';
   p.sup = p.sup.replace(/^Maj/, (o && o.triangle === false) ? 'maj' : 'Δ').replace(/^aug/, '+');
   return p;
 }
@@ -1876,7 +1879,7 @@ function padsFor(key) {
   return PAD_DEFS.map(function (p) {
     var fl = flats || p[0] === '♭7';
     var sym = noteName(root + p[1], fl) + p[2] + (p[3] >= 0 ? '/' + noteName(root + p[3], flats) : '');
-    return { n: p[0], sym: sym, name: prettyChord(sym) };
+    return { n: p[0], label: nashSym(sym, key), sym: sym, name: prettyChord(sym) };
   });
 }
 // chord qualities offered when a pad is held
@@ -1885,6 +1888,160 @@ function variantsOf(sym) {
   var r = c.rootName, minor = /^(m|min|-)(?!aj)/.test(c.qual);
   var list = minor ? ['m', 'm7', 'm9', 'madd9', 'm7b5', 'dim'] : ['', 'maj7', '7', '9', 'sus', 'sus2', '7sus', 'add9', '2', '6', 'dim', 'aug'];
   return list.map(function (q) { return r + q + (c.bass >= 0 ? '/' + noteName(c.bass, /b/.test(r)) : ''); });
+}
+
+/* ---------- guide: the Practice and Stage chart of a lead sheet that has `guide` ---------- */
+function near6(d) { d = mod12(d); return d > 6 ? d - 12 : d; }
+function startShift(d) { d = near6(d); return d === 6 ? -6 : d; }
+function guideKeyName(pc, minor) { pc = mod12(pc); return !minor && pc === 6 ? 'F#' : keyLabel(pc, !!minor); }
+function guideClock(s) { s = Math.max(0, s); return Math.floor(s / 60) + ':' + pad2(Math.floor(s % 60)); }
+function round4(x) { return Math.round(x * 10000) / 10000; }
+
+// The model the chart is drawn and played from, or null when the sheet has no guide that fits its bars.
+function guideOf(sheet) {
+  var g = sheet && sheet.guide;
+  if (!g || g.v !== 1 || !sheet.bars || !sheet.bars.length || g.nb !== sheet.bars.length) return null;
+  if (!(g.B > 0) || !isFinite(g.P0) || !Array.isArray(g.secs) || !g.secs.length) return null;
+  var total = 0, good = g.secs.every(function (s) {
+    return s && Array.isArray(s.lines) && s.lines.length && s.lines.every(function (n) { total += n; return n > 0 && n === Math.floor(n); });
+  });
+  if (!good || total !== sheet.bars.length) return null;
+  var rs = resolveBars(sheet), k = parseKey(sheet.key) || parseKey('C'), cues = g.cues || {};
+  var bars = rs.map(function (rb, i) {
+    var b = rb.bar, bu = rb.mbu, n = round4(rb.units / bu), prev = i ? rs[i - 1] : null;
+    var out = {
+      n: n, key: rb.key, time: rb.time,
+      ch: (b.ch || []).slice().sort(function (x, y) { return x.at - y.at; }).map(function (c) { return [round4(c.at / bu), c.c]; }),
+      cue: (cues[i] || []).map(function (c) { return [c[0], String(c[1]), c[2] ? '^' : '_']; })
+    };
+    if (b.rep === '%' && !out.ch.length) out.pct = true;
+    if (b.repStart) out.l = 1;
+    if (b.repEnd) out.r = ':|.'; else if (b.final) out.r = '|.'; else if (b.double) out.r = '||';
+    if (prev && rb.time !== prev.time) out.ts = rb.time;
+    if (b.ev && b.ev.length) {
+      var ev = b.ev.slice().sort(function (x, y) { return x.at - y.at; }), last = -1;
+      ev.forEach(function (e, q) { if (e.k !== 'r') last = q; });
+      out.ev = ev.map(function (e, q) {
+        var m = (e.a === '>' || e.a === '^' ? '>' : '') + (e.tie ? '~' : '') + (b.ferm && q === (last < 0 ? 0 : last) ? 'f' : '');
+        var row = [round4(e.at / bu), round4(e.d / bu), e.k === 'h' && e.g ? 'n' : e.k];
+        if (m) row.push(m);
+        return row;
+      });
+    }
+    return out;
+  });
+  var b0 = g.b0 || 0, pos = b0, at = 0, seq = [];
+  var secs = g.secs.map(function (s) {
+    var lines = s.lines.map(function (len) { var l = []; for (var i = 0; i < len; i++) l.push(at++); return l; });
+    var R = Math.max(1, Math.floor(s.play) || 1), first = seq.length;
+    for (var p = 1; p <= R; p++) lines.forEach(function (l) { l.forEach(function (i) { seq.push([i, p, R, round4(pos)]); pos += bars[i].n; }); });
+    return { n: String(s.n || ''), cue: String(s.cue || ''), lines: lines, i: first, R: R };
+  });
+  var endb = g.endb || round4(pos), m0 = timeInfo(rs[0].meter, rs[0].sub);
+  return {
+    key: sheet.key, minor: k.minor, rec: k.root, aud: k.root, time: m0.time, six: m0.compound, full: 4 * m0.units / m0.bu,
+    P0: g.P0, B: g.B, b0: b0, end: g.end || g.P0 + endb * g.B, endb: endb, bars: bars, secs: secs, seq: seq
+  };
+}
+function guideTime(model, beat) { return model.P0 + beat * model.B; }
+
+// The sections as played: a repeat is split where the key changes inside it.
+// plan = {k: start key pitch class, mods: [{s, p, k}]}. use = false shows the key of the recording.
+function guideSections(model, plan, use) {
+  var base = startShift(model.aud - model.rec), sh = use ? startShift(plan.k - model.rec) : base, at = mod12(use ? plan.k : model.aud), out = [];
+  model.secs.forEach(function (s, k) {
+    var R = s.R, len = 0;
+    s.lines.forEach(function (l) { len += l.length; });
+    var ms = use ? (plan.mods || []).filter(function (m) { return m.s === k && m.p >= 1 && m.p <= R; }) : [];
+    var cut = [1].concat(ms.map(function (m) { return m.p; }).filter(function (p) { return p > 1; }).sort(function (a, b) { return a - b; }));
+    cut.forEach(function (a, n) {
+      var c = (cut[n + 1] || R + 1) - a, m = ms.filter(function (x) { return x.p === a; })[0], to = null;
+      if (m && mod12(m.k) !== at) { to = near6(m.k - at); sh += to; at = mod12(m.k); }
+      var i = s.i + (a - 1) * len, time = guideTime(model, model.seq[i][3]);
+      out.push({
+        n: s.n, cue: s.cue, lines: s.lines, src: k, p0: a, cnt: c, sh: sh, audio: sh - base, k: at, to: to, i: i, one: R > 1 && c === 1,
+        play: R > 1 ? (c > 1 ? 'PLAY ' + c + 'X' : cut.length > 1 ? '1X' : '') : '', at: time, t: guideClock(time)
+      });
+    });
+  });
+  return out;
+}
+// What the sound has to do: [[from second, semitones], ...]
+function guideSchedule(S) {
+  return S.reduce(function (a, s, k) { if (!a.length || a[a.length - 1][1] !== s.audio) a.push([k ? Math.round(s.at * 1000) / 1000 : 0, s.audio]); return a; }, []);
+}
+
+var LETTERS = 'CDEFGAB', LETTER_PC = [0, 2, 4, 5, 7, 9, 11], DEG_LETTER = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+var ROM12 = ['I', '♭II', 'II', '♭III', 'III', 'IV', '♯IV', 'V', '♭VI', 'VI', '♭VII', 'VII'];
+// One note, `shift` semitones up from the chart key. Letters are spelled by scale degree, so F♯ gets E♯ and D♭ gets C♭.
+function guideNote(pc, recKey, shift, roman) {
+  var key = parseKey(recKey) || parseKey('C'), ref = relMajorRoot(key.root, key.minor), g = mod12(pc - ref);
+  if (roman) return ROM12[g];
+  var k = mod12(ref + shift), q = mod12(k + g), name = guideKeyName(k, false);
+  var l = (LETTERS.indexOf(name.charAt(0)) + DEG_LETTER[g]) % 7, a = mod12(q - LETTER_PC[l] + 6) - 6;
+  if (Math.abs(a) > 1) return prettyChord(noteName(q, flatsForRoot(k, false)));
+  return LETTERS.charAt(l) + (a < 0 ? '♭' : a > 0 ? '♯' : '');
+}
+// [root+minor, superscript, bass] of a chord symbol. Text that is not a chord comes back as it is.
+function guideChordParts(sym, recKey, shift, roman, o) {
+  var s = normChordSym(sym);
+  if (s === 'N.C.') return ['N.C.', '', ''];
+  if (!isChordSym(s) || !chordRoot(s)) return [String(sym), '', ''];
+  var c = chordRoot(s), p = chordParts(s, o), root = guideNote(c.root, recKey, shift, roman), sup = p.sup.replace(/^aug/, '+');
+  if (roman) { if (p.minor || /^[°ø]/.test(sup)) root = root.replace(/[IV]+$/, function (x) { return x.toLowerCase(); }); }
+  else root += p.minor;
+  return [root, sup, c.bass >= 0 ? '/' + guideNote(c.bass, recKey, shift, roman) : ''];
+}
+// "walk B – C" and "bass B – A – G♯" move with the key
+function guideCue(text, recKey, shift, roman) {
+  if (!/^(walk|bass) [A-G]/i.test(text)) return text;
+  return text.replace(/[A-G][♯♭#b]?(?![a-z])/g, function (x) { var i = noteIndex(x.replace('♯', '#').replace('♭', 'b')); return i < 0 ? x : guideNote(i, recKey, shift, roman); });
+}
+
+/* The key plan of one service (a set item, or marks._keys without a set): {key, key0, mods: [{s, p, k}], to}.
+   fallback is the key in force when the object has none. */
+function guidePlan(obj, fallback, minor) {
+  obj = obj || {};
+  var pk = function (x) { var k = parseKey(x); return k ? k.root : null; };
+  var start = pk(obj.key); if (start == null) start = pk(fallback); if (start == null) start = 0;
+  var list = pk(obj.key0); if (list == null) list = start;
+  var mods = (Array.isArray(obj.mods) ? obj.mods : []).filter(function (m) { return m && m.s >= 0 && m.p >= 1 && pk(m.k) != null; })
+    .map(function (m) { return { s: +m.s, p: +m.p, k: pk(m.k) }; }).sort(function (a, b) { return a.s - b.s || a.p - b.p; });
+  return { k: start, list: list, mods: mods, to: pk(obj.to), name: guideKeyName(start, minor) };
+}
+// change: {start: pc} | {add: {s, p, k: pc}} | {remove: index} | {reset: true}. Edits obj in place.
+function guideEdit(obj, change, fallback, minor) {
+  var plan = guidePlan(obj, fallback, minor), mods = plan.mods, name = function (pc) { return guideKeyName(pc, minor); };
+  // to0: the set list's own `to` while mods are using obj.to ('' when it had none)
+  function giveBack() {
+    if (obj.to0 == null) return;
+    if (obj.to0) obj.to = obj.to0; else delete obj.to;
+    delete obj.to0;
+  }
+  if (change.reset) {
+    if (obj.key0) obj.key = obj.key0;
+    if (obj.mods) giveBack();
+    delete obj.key0; delete obj.mods; delete obj.to0;
+    return obj;
+  }
+  if (change.start != null) {
+    var d = change.start - plan.k;
+    if (!mod12(d)) return obj;
+    if (!obj.key0) obj.key0 = obj.key || fallback;
+    obj.key = name(change.start);
+    mods.forEach(function (m) { m.k = mod12(m.k + d); });
+  }
+  if (change.add) {
+    mods = mods.filter(function (m) { return m.s !== change.add.s || m.p !== change.add.p; });
+    mods.push(change.add); mods.sort(function (a, b) { return a.s - b.s || a.p - b.p; });
+  }
+  if (change.remove != null) mods.splice(change.remove, 1);
+  if (mods.length) {
+    if (!obj.mods) obj.to0 = obj.to || '';
+    obj.mods = mods.map(function (m) { return { s: m.s, p: m.p, k: name(m.k) }; });
+    obj.to = obj.mods[obj.mods.length - 1].k;
+  } else if (obj.mods) { delete obj.mods; giveBack(); }
+  return obj;
 }
 
 /* ---------- tapping chords in ---------- */
@@ -2124,6 +2281,7 @@ var api = {
   markPatch: markPatch, renameMarks: renameMarks, videoScale: videoScale,
   prettyChord: prettyChord, blocks: blocks, sectionKind: sectionKind, shortName: shortName, defaultMap: defaultMap, songMap: songMap, arrange: arrange, mapOp: mapOp,
   editBlock: editBlock, barOps: barOps, newMark: newMark, hasChords: hasChords, addSection: addSection, renameSection: renameSection, removeSection: removeSection,
+  guideOf: guideOf, guideTime: guideTime, guideSections: guideSections, guideSchedule: guideSchedule, guideNote: guideNote, guideChordParts: guideChordParts, guideCue: guideCue, guideKeyName: guideKeyName, guidePlan: guidePlan, guideEdit: guideEdit,
   padsFor: padsFor, variantsOf: variantsOf, unitSec: unitSec, quantizeTap: quantizeTap, tapPut: tapPut, blockTaps: blockTaps, commitTaps: commitTaps,
   hitsToEvents: hitsToEvents, hasHits: hasHits, SRC_LABEL: SRC_LABEL, sourceOf: sourceOf, nextAction: nextAction, keyboardTranspose: keyboardTranspose, snapRate: snapRate,
   SHARP: SHARP, FLAT: FLAT, SONG_COLS: SONG_COLS, SET_COLS: SET_COLS,

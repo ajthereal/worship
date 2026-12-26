@@ -52,7 +52,7 @@ WS.chordView = function () {
 WS.setChordView = function (v) { WS.lsSet('ws-chord-view', v === 'num' ? 'num' : 'name'); };
 WS.numBtn = function (cls, redraw) {
   var on = WS.chordView() === 'num';
-  return h('button', { type: 'button', class: cls + (on ? ' on' : ''), text: '1 4 5', 'aria-label': 'Chord numbers', 'aria-pressed': on ? 'true' : 'false',
+  return h('button', { type: 'button', class: cls + (on ? ' on' : ''), text: 'I IV V', 'aria-label': 'Roman numerals', 'aria-pressed': on ? 'true' : 'false',
     onclick: function () { WS.setChordView(on ? 'name' : 'num'); redraw(); } });
 };
 

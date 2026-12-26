@@ -170,6 +170,33 @@ WS.songMenu = function (song, o) {
   var s = sheet([h('h3', { text: song.title }), h('div', { class: 'menu-list' }, items)]);
 };
 
+/* ---------- a recording picked from this device ---------- */
+// Returns the nodes to place: the button (it opens the file picker straight away), the hidden input and the message line.
+WS.localPick = function (song, cls, done) {
+  var A = WS.Audio;
+  var msg = h('div', { class: 'small', role: 'status' });
+  var input = h('input', { type: 'file', accept: 'audio/*,.m4a,.mp3,.wav,.aac,.mp4', class: 'hide' });
+  var button = h('button', { type: 'button', class: cls, text: (/^dev:/.test(song.audio || '') ? 'Choose the recording on this ' : 'Choose a file on this ') + WS.deviceName(), onclick: function () { input.click(); } });
+  input.addEventListener('change', function () {
+    var file = input.files && input.files[0];
+    if (!file) return;
+    var id = 'dev:' + song.id;
+    button.disabled = true; msg.className = 'small'; msg.textContent = 'Saving the recording on this ' + WS.deviceName() + '…';
+    A.addLocal(id, file).then(function () {
+      var now = WS.songById(song.id);
+      if (!now) throw { message: 'This song is not in the library any more.' };
+      if (now.audio !== id || now.audioName !== file.name) { if (now.audio !== id) now.grid = ''; now.audio = id; now.audioName = file.name; WS.commitSong(now); }
+      song.audio = id; song.audioName = file.name; song.grid = now.grid;
+      button.disabled = false; msg.textContent = '';
+      toast('Saved on this ' + WS.deviceName() + '.'); if (done) done();
+    }).catch(function (e) {
+      button.disabled = false; input.value = ''; msg.className = 'err'; msg.textContent = (e && e.message) || 'The file could not be saved on this device.';
+      toast(msg.textContent, 6000);
+    });
+  });
+  return [button, input, msg];
+};
+
 /* ---------- audio file sheet: link from Drive, download, remove ---------- */
 WS.audioSheet = function (song, done) {
   var A = WS.Audio, demo = song.id === WS.demoId();
@@ -179,7 +206,15 @@ WS.audioSheet = function (song, done) {
     WS.clear(body);
     var st = A.state(song.audio), m = A.meta[song.audio];
     if (demo) { add(body, h('p', { class: 'note', text: 'The demo song has no audio.' })); return; }
-    if (song.audio) {
+    var dev = WS.deviceName(), after = function () { draw(); if (done) done(); };
+    if (A.isLocal(song.audio)) {
+      add(body, h('div', { class: 'card' }, h('b', { text: song.audioName || 'Recording' }),
+        h('div', { class: 'small', text: st === 'device' ? 'On this ' + dev + ' (' + WS.mb(m.size) + '). Plays offline.' : A.OTHER_DEVICE })),
+        WS.localPick(song, st === 'device' ? 'btn block' : 'btn pri block', after));
+      if (st === 'device') add(body, h('button', { class: 'btn block bad', text: 'Remove from this device', onclick: function () { A.remove(song.audio).then(function () { return A.removeCopies(song.audio); }).then(function () { draw(); toast('Removed from this device.'); if (done) done(); }); } }));
+      add(body, h('button', { class: 'btn block', text: 'Choose from Drive', onclick: pick }),
+        h('button', { class: 'btn ghost block', text: 'Unlink', onclick: function () { song.audio = ''; song.audioName = ''; song.grid = ''; WS.commitSong(song); draw(); if (done) done(); } }));
+    } else if (song.audio) {
       add(body, h('div', { class: 'card' }, h('b', { text: song.audioName || 'Linked file' }),
         h('div', { class: 'small', text: st === 'device' ? 'On this device (' + WS.mb(m.size) + '). Plays offline.' : st === 'partial' ? 'Part of the file is on this device (' + m.got + ' of ' + m.n + ' parts).' : 'In Drive. Not on this device yet.' })));
       var prog = h('div', { class: 'prog hide' }, h('i')), msg = h('div', { class: 'small' }), err = h('div', { class: 'err' });
@@ -193,10 +228,10 @@ WS.audioSheet = function (song, done) {
       } });
       add(body, dl, prog, msg, err);
       if (st !== 'drive') add(body, h('button', { class: 'btn block bad', text: 'Remove from this device', onclick: function () { A.remove(song.audio).then(function () { draw(); toast('Removed from this device.'); }); } }));
-      add(body, h('button', { class: 'btn block', text: 'Choose a different file', onclick: pick }));
+      add(body, h('button', { class: 'btn block', text: 'Choose a different file', onclick: pick }), WS.localPick(song, 'btn block', after));
       add(body, h('button', { class: 'btn ghost block', text: 'Unlink', onclick: function () { song.audio = ''; song.audioName = ''; song.grid = ''; WS.commitSong(song); draw(); if (done) done(); } }));
     } else {
-      add(body, h('p', { class: 'note', text: 'Put one mp3 or m4a per song in the Drive folder "Worship Audio", then link it here.' }), h('button', { class: 'btn pri block', text: 'Choose from Drive', onclick: pick }));
+      add(body, h('p', { class: 'note', text: 'Put one mp3 or m4a per song in the Drive folder "Worship Audio", then link it here.' }), h('button', { class: 'btn pri block', text: 'Choose from Drive', onclick: pick }), WS.localPick(song, 'btn block', after));
     }
     add(body, h('div', { class: 'small', id: 'au-usage' }));
     A.usage().then(function (u) { var e = body.querySelector('#au-usage'); if (e) e.textContent = 'Audio on this device: ' + WS.mb(u.used) + (u.quota ? ' of about ' + WS.mb(u.quota) + ' available.' : '.'); });
@@ -288,9 +323,9 @@ WS.settingsSheet = function () {
       A.shiftedList().then(function (list) {
         var box = body.querySelector('#st-box');
         list.forEach(function (x) {
-          var sid = x.key.split(':')[0], semi = x.key.split(':')[1];
+          var cut = x.key.lastIndexOf(':'), sid = x.key.slice(0, cut), semi = x.key.slice(cut + 1);
           var sg = WS.S.songs.filter(function (s) { return s.audio === sid; })[0];
-          box.appendChild(h('div', { class: 'row', style: { marginTop: '8px' } }, h('span', { class: 'grow small', text: (sg ? sg.title : 'Song') + ', ' + (semi > 0 ? '+' : '') + semi + ' semitones, ' + WS.mb(x.size) }),
+          box.appendChild(h('div', { class: 'row', style: { marginTop: '8px' } }, h('span', { class: 'grow small', text: (sg ? sg.title : 'Song') + ', ' + (semi.charAt(0) === 'k' ? 'in your keys' : (semi > 0 ? '+' : '') + semi + ' semitones') + ', ' + WS.mb(x.size) }),
             h('button', { class: 'btn sm', text: 'Delete', onclick: function () { A.removeShifted(x.key).then(draw); } })));
         });
       });

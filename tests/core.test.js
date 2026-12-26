@@ -268,20 +268,20 @@ function synth(sr, seconds, bpm, chords) {
     eq(C.chordDisplay('N.C.'), 'N.C.');
   });
   await t('nashville and roman numerals', () => {
-    eq(C.nashSym('B/D#', 'E'), '5/7'); eq(C.nashSym('C#m7', 'E'), '6m7'); eq(C.nashSym('Bb', 'F'), '4');
+    eq(C.nashSym('B/D#', 'E'), 'V/VII'); eq(C.nashSym('C#m7', 'E'), 'vi7'); eq(C.nashSym('Bb', 'F'), 'IV');
     eq(C.romanFor('E/G#', 'E'), 'I⁶'); eq(C.romanFor('C#m7', 'E'), 'vi⁷'); eq(C.romanFor('D', 'E'), '♭VII'); eq(C.romanFor('A', 'E'), 'IV');
   });
   await t('chord numbers', () => {
     const inE = x => C.nashSym(x, 'E');
     eq(['E', 'F#m', 'G#m', 'A', 'B7', 'C#m7', 'D#dim', 'D#m7b5', 'B/D#', 'A/B', 'D', 'Emaj7', 'Bsus', 'N.C.'].map(inE),
-      ['1', '2m', '3m', '4', '57', '6m7', '7°', '7ø7', '5/7', '4/5', '♭7', '1Δ7', '5sus', 'N.C.']);
-    eq(['A2', 'Eadd9', 'B7b9', 'D#dim7', 'Caug', 'EmMaj7'].map(inE), ['42', '1add9', '57♭9', '7°7', '♭6+', '1mΔ7']);
-    eq([C.nashSym('Am', 'Am'), C.nashSym('Bb', 'F'), C.nashSym('??', 'E'), C.nashSym('E', '')], ['6m', '4', '??', 'E']);
-    eq(C.nashParts('B7/D#', 'E'), { nc: false, root: '5', acc: '', minor: '', sup: '7', bass: '7', bassAcc: '' });
+      ['I', 'ii', 'iii', 'IV', 'V7', 'vi7', 'vii°', 'viiø7', 'V/VII', 'IV/V', '♭VII', 'IΔ7', 'Vsus', 'N.C.']);
+    eq(['A2', 'Eadd9', 'B7b9', 'D#dim7', 'Caug', 'EmMaj7'].map(inE), ['IV2', 'Iadd9', 'V7♭9', 'vii°7', '♭VI+', 'iΔ7']);
+    eq([C.nashSym('Am', 'Am'), C.nashSym('Bb', 'F'), C.nashSym('??', 'E'), C.nashSym('E', '')], ['vi', 'IV', '??', 'E']);
+    eq(C.nashParts('B7/D#', 'E'), { nc: false, root: 'V', acc: '', minor: '', sup: '7', bass: 'VII', bassAcc: '' });
     const s = C.emptySheet('E', '4/4', 72);
     s.bars = [{ ch: [{ at: 0, c: 'C#m7' }, { at: 4, c: 'B/D#' }], ev: [] }, { key: 'F', ch: [{ at: 0, c: 'Bb' }], ev: [] }];
     const nums = sh => { const rs = C.resolveBars(sh); return rs.map(r => r.bar.ch.map(c => C.nashSym(c.c, r.key)).join(' ')); };
-    eq(nums(s), ['6m7 5/7', '4']);
+    eq(nums(s), ['vi7 V/VII', 'IV']);
     eq(nums(C.sheetToKey(s, 'G')), nums(s));
   });
   const demo = () => {
@@ -511,6 +511,7 @@ function synth(sr, seconds, bpm, chords) {
     eq(C.padsFor('E').slice(0, 9).map(p => p.sym), ['E', 'A', 'B', 'C#m', 'F#m', 'G#m', 'E/G#', 'B/D#', 'Bsus']);
     eq(C.padsFor('F')[1].name, 'B♭');
     eq(C.padsFor('E')[11].sym, 'D');
+    eq(C.padsFor('E').map(p => p.label), ['I', 'IV', 'V', 'vi', 'ii', 'iii', 'I/III', 'V/VII', 'Vsus', 'iv', 'VI', '♭VII']);
     eq([C.keyboardTranspose('B', 'F'), C.keyboardTranspose('F', 'F'), C.keyboardTranspose('G', 'F'), C.keyboardTranspose('E', 'F')], [-6, 0, 2, -1]);
   });
   await t('tap quantising: eighths, beats, lead-in, loop passes', () => {
@@ -656,6 +657,72 @@ function synth(sr, seconds, bpm, chords) {
     eq(C.markPatch({}, 'Verse', 'end', 20, 0.1, 1)._end, { Verse: 20 });
     eq(C.renameMarks({ Verse: 1, _end: { Verse: 2 }, _cal: { Verse: 1 } }, 'Verse', 'Tag'), { Tag: 1, Verse: undefined, _end: { Tag: 2 }, _cal: { Tag: 1 } });
     eq([C.videoScale(10, 5, 15.3), C.videoScale(10, 5, 16), C.videoScale(10, 5, undefined)], [1.03, 1, 1]);
+  });
+
+  /* ---------- guide: Practice and Stage ---------- */
+  const gsheet = () => {
+    const s = C.emptySheet('E', '4/4', 120);
+    s.sub = 16;
+    s.bars = [
+      { ch: [{ at: 0, c: 'E' }] }, { ch: [{ at: 0, c: 'B/D#' }], len: '2/4' },
+      { repStart: true, ch: [{ at: 0, c: 'C#m7' }] }, { repEnd: true, final: true, ferm: true, ch: [{ at: 8, c: 'A' }], ev: [{ at: 0, d: 8, k: 'h', g: 1, tie: true }, { at: 8, d: 8, k: 'h', a: '>' }] }
+    ];
+    s.guide = { v: 1, P0: 1, B: 0.5, nb: 4, cues: { 1: [[0, 'walk B – C', 1]] }, secs: [{ n: 'INTRO', cue: '', play: 1, lines: [2] }, { n: 'CHORUS 1', cue: 'full band', play: 3, lines: [2] }] };
+    return s;
+  };
+  await t('guide model: beats, barlines, time signatures, positions', () => {
+    const m = C.guideOf(gsheet());
+    eq(m.bars.map(b => b.n), [4, 2, 4, 4]);
+    eq([m.bars[1].ts, m.bars[2].ts, m.bars[3].ts], ['2/4', '4/4', undefined]);
+    eq(m.bars[3].ev, [[0, 2, 'n', '~'], [2, 2, 'h', '>f']]);
+    eq([m.bars[2].l, m.bars[3].r, m.bars[3].ch], [1, ':|.', [[2, 'A']]]);
+    eq(m.seq.map(q => q[3]), [0, 4, 6, 10, 14, 18, 22, 26]);
+    eq([m.endb, m.end, m.full, m.six], [30, 16, 16, false]);
+  });
+  await t('guide is refused when bars were added or removed', () => {
+    const s = gsheet(); s.bars.push({ ch: [] });
+    eq([C.guideOf(s), C.guideOf({ bars: [] }), C.guideOf(C.emptySheet('E'))], [null, null, null]);
+    const u = gsheet(); u.guide.secs[0].lines = [3]; eq(C.guideOf(u), null);
+  });
+  await t('a key change splits a repeat', () => {
+    const m = C.guideOf(gsheet()), S = C.guideSections(m, { k: 4, mods: [{ s: 1, p: 2, k: 5 }] }, true);
+    eq(S.map(x => [x.n, x.play, x.sh, x.to, x.k, x.one]), [['INTRO', '', 0, null, 4, false], ['CHORUS 1', '1X', 0, null, 4, true], ['CHORUS 1', 'PLAY 2X', 1, 1, 5, false]]);
+    eq(C.guideSchedule(S), [[0, 0], [S[2].at, 1]]);
+    eq([S[2].i, S[2].at, S[2].t], [4, 8, '0:08']);
+    eq(C.guideSections(m, { k: 6, mods: [{ s: 1, p: 2, k: 5 }] }, false).map(x => x.sh), [0, 0]);
+    eq(C.guideSchedule(C.guideSections(m, { k: 10, mods: [] }, true)), [[0, -6]]);
+  });
+  await t('guide chord names are spelled by scale degree', () => {
+    const p = (s, sh, rom, key) => C.guideChordParts(s, key || 'E', sh, rom).join('|');
+    eq([p('G#m', 2, false), p('D#', 2, false), p('B/D#', 2, false)], ['A♯m||', 'E♯||', 'C♯||/E♯']);
+    eq(p('A', -3, false, 'E'), 'G♭||');
+    eq([p('A', 3, false, 'G'), p('F', 3, false, 'G')], ['C||', 'A♭||']);
+    eq(p('A', -3, false, 'E'), 'G♭||');
+    eq([p('C', 6, false, 'G'), p('Bm7', 0, true, 'G'), p('C#m7', 0, true), p('B/D#', 0, true), p('D', 0, true)], ['G♭||', 'iii|7|', 'vi|7|', 'V||/VII', '♭VII||']);
+    eq([p('Emaj7', 0, true), p('D#dim', 0, true), p('D#m7b5', 0, true), p('Bsus', 0, true), p('Aadd9', 0, false), p('E2', 0, true), p('Caug', 0, false)],
+      ['I|Δ7|', 'vii|°|', 'vii|ø7|', 'V|sus|', 'A|add9|', 'I|2|', 'C|+|']);
+    eq([p('N.C.', 3, true), p('Drums', 3, true), p('?', 3, false)], ['N.C.||', 'Drums||', '?||']);
+    eq(C.guideChordParts('Gb', 'Db', 0, false), ['G♭', '', '']);
+    eq(C.guideChordParts('B', 'C', 1, false), ['C', '', '']);
+    eq(C.guideChordParts('F', 'C', 1, false), ['G♭', '', '']);
+  });
+  await t('walk and bass notes in cues move with the key', () => {
+    eq([C.guideCue('walk B – C', 'E', 1, false), C.guideCue('bass B – A – G♯', 'E', 0, true), C.guideCue('Band Drops', 'E', 2, false)], ['walk C – D♭', 'bass V – IV – III', 'Band Drops']);
+  });
+  await t('key plan on a set item', () => {
+    const it = { t: 'song', key: 'E', to: 'F' };
+    C.guideEdit(it, { add: { s: 1, p: 2, k: 5 } }, 'E'); eq([it.key, it.to, it.mods, it.key0], ['E', 'F', [{ s: 1, p: 2, k: 'F' }], undefined]);
+    C.guideEdit(it, { start: 6 }, 'E'); eq([it.key, it.key0, it.to, it.mods], ['F#', 'E', 'G', [{ s: 1, p: 2, k: 'G' }]]);
+    C.guideEdit(it, { start: 3 }, 'E'); eq([it.key, it.key0, it.to], ['Eb', 'E', 'E']);
+    C.guideEdit(it, { reset: true }, 'E'); eq([it.key, it.key0, it.mods, it.to, it.to0], ['E', undefined, undefined, 'F', undefined]);
+    const j = { key: 'E', to: 'F' };
+    C.guideEdit(j, { add: { s: 0, p: 1, k: 7 } }, 'E'); eq([j.to, j.to0], ['G', 'F']); C.guideEdit(j, { remove: 0 }, 'E'); eq([j.to, j.mods, j.to0], ['F', undefined, undefined]);
+    const r = { key: 'E', to: 'F' };
+    C.guideEdit(r, { add: { s: 0, p: 1, k: 7 } }, 'E'); C.guideEdit(r, { add: { s: 1, p: 1, k: 9 } }, 'E'); C.guideEdit(r, { reset: true }, 'E'); eq(r, { key: 'E', to: 'F' });
+    const n = { key: 'E' };
+    C.guideEdit(n, { add: { s: 0, p: 1, k: 7 } }, 'E'); eq(n.to0, ''); C.guideEdit(n, { remove: 0 }, 'E'); eq(n, { key: 'E' });
+    C.guideEdit(n, { add: { s: 0, p: 1, k: 7 } }, 'E'); C.guideEdit(n, { start: 6 }, 'E'); C.guideEdit(n, { reset: true }, 'E'); eq(n, { key: 'E' });
+    eq(C.guidePlan(null, 'Bb'), { k: 10, list: 10, mods: [], to: null, name: 'Bb' });
   });
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

@@ -18,6 +18,9 @@ views.learn = function (v) {
     return h('div', { class: 'learn' }, h('div', { class: 'page' }, h('p', { class: 'err', text: 'This song is not in the library any more.' }), btn('btn', 'Back', WS.back)));
   }
   var songId = C.song.id;
+  // a song with a play-along chart opens in Practice; this screen stays behind More, Learn screen
+  if (!v.old && WS.guideCheck(songId)) return WS.guideView(v, 'practice');
+  var waiting = !v.old && !C.sheet;
   var ui = { sel: null, mapSel: -1, player: null, source: null, speed: 1, ramp: WS.lsGet('ws-pr-ramp', false), loopKey: null, loops: 0, tap: null, hit: null, runAt: -1, dead: false, playerSig: '' };
   var hist = [];
 
@@ -283,7 +286,7 @@ views.learn = function (v) {
   }
   function padButton(p, on, tapFn, holdFn) {
     var t = null, held = false;
-    var el = h('button', { type: 'button', class: 'pad' + (on ? ' on' : '') }, h('span', { class: 'n', text: p.n }), h('span', { class: 'c', text: p.name }));
+    var el = h('button', { type: 'button', class: 'pad' + (on ? ' on' : '') }, h('span', { class: 'n', text: p.label }), h('span', { class: 'c', text: p.name }));
     el.addEventListener('pointerdown', function () { held = false; clearTimeout(t); t = setTimeout(function () { held = true; holdFn(p); }, 500); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { el.addEventListener(n, function () { clearTimeout(t); }); });
     el.addEventListener('click', function () { if (!held) tapFn(p); });
@@ -343,7 +346,7 @@ views.learn = function (v) {
     var more = h('button', { type: 'button', class: 'pad', onclick: function () { variants(info.sym || pads[0].sym); } }, h('span', { class: 'n', text: '…' }), h('span', { class: 'c', text: 'More' }));
     var sel = ui.sel;
     return h('div', { class: 'padbar' },
-      h('div', { class: 'ph' }, h('b', { text: info.b.name + ', bar ' + (sel.bar + 1) + ', beat ' + info.beat }), h('span', { text: 'Hold a number for 7, 9, sus or another bass' }), btn('link', 'Close', function () { ui.sel = null; draw(); })),
+      h('div', { class: 'ph' }, h('b', { text: info.b.name + ', bar ' + (sel.bar + 1) + ', beat ' + info.beat }), h('span', { text: 'Hold a pad for 7, 9, sus or another bass' }), btn('link', 'Close', function () { ui.sel = null; draw(); })),
       h('div', { class: 'pads' }, pads.map(function (p) {
         return padButton(p, info.sym === p.sym, function (x) { putChord(x.sym); }, function (x) { variants(x.sym); });
       }), more),
@@ -797,9 +800,9 @@ views.learn = function (v) {
   function tapMessage() {
     var T = ui.tap, el = main.querySelector('.tapmsg'); if (!el) return;
     var msg;
-    if (T.running && T.mode === 'click') msg = T.count ? 'Count-in: ' + T.count : 'Tap the number when the chord changes.';
+    if (T.running && T.mode === 'click') msg = T.count ? 'Count-in: ' + T.count : 'Tap the pad when the chord changes.';
     else if (T.running && T.from == null) msg = 'Listen. Tap Bar 1 when the ' + T.name + ' starts.';
-    else if (T.running) msg = T.list.length ? 'It loops. Tap again to replace a chord.' : 'Tap the number when the chord changes.';
+    else if (T.running) msg = T.list.length ? 'It loops. Tap again to replace a chord.' : 'Tap the pad when the chord changes.';
     else if (useClick()) msg = 'No video here, so a click plays. Press Start.';
     else if (sectionStart() == null) msg = 'Press Start, then tap Bar 1 when the ' + T.name + ' starts.';
     else msg = 'Press Start. The ' + T.name + ' loops from ' + WS.fmtTime(sectionStart()) + '.';
@@ -820,7 +823,7 @@ views.learn = function (v) {
       h('div', { class: 'tapbar2' }), h('div', { class: 'tapgrid' }),
       h('div', { class: 'tapbar' }),
       h('div', { class: 'pads tap' }, pads.map(function (p, i) {
-        var el = h('button', { type: 'button', class: 'pad' + (i < 4 ? ' ink' : '') }, h('span', { class: 'n', text: p.n }), h('span', { class: 'c', text: p.name }));
+        var el = h('button', { type: 'button', class: 'pad' + (i < 4 ? ' ink' : '') }, h('span', { class: 'n', text: p.label }), h('span', { class: 'c', text: p.name }));
         el.addEventListener('pointerdown', function (e) { e.preventDefault(); flash(el); padTap(p, e); });
         el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); padTap(p, e); } });
         return el;
@@ -1056,6 +1059,8 @@ views.learn = function (v) {
     var ae = document.activeElement;
     if (ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && root.contains(ae)) return;
     fresh(); if (!C.song) return;
+    // the chart arrived from the Sheet after this screen opened
+    if (waiting && C.sheet) { waiting = false; if (WS.hasGuide(songId)) { WS.replaceTop(v); return; } }
     if (ui.playerSig) mountPlayer();
     var was = main.textContent + side.textContent;
     drawHead(); drawPanels();

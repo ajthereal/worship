@@ -214,7 +214,7 @@ WS.viewLive = function (v) {
     }
     add(tools, stepper('Bars per line', 'bpl', 2, 6, String), stepper('Size', 'scale', 0.6, 1.6, function (x) { return Math.round(x * 100) + '%'; }),
       h('button', { class: 'chip' + (settings.grid ? ' on' : ''), type: 'button', text: 'Chord grid', 'aria-pressed': settings.grid ? 'true' : 'false', onclick: function () { settings.grid = !settings.grid; WS.lsSet('ws-live-grid', settings.grid); layout(); } }),
-      h('button', { class: 'chip' + (settings.nash ? ' on' : ''), type: 'button', text: '1 4 5', 'aria-label': 'Chord numbers', 'aria-pressed': settings.nash ? 'true' : 'false', onclick: function () { settings.nash = !settings.nash; WS.setChordView(settings.nash ? 'num' : 'name'); layout(); } }),
+      h('button', { class: 'chip' + (settings.nash ? ' on' : ''), type: 'button', text: 'I IV V', 'aria-label': 'Roman numerals', 'aria-pressed': settings.nash ? 'true' : 'false', onclick: function () { settings.nash = !settings.nash; WS.setChordView(settings.nash ? 'num' : 'name'); layout(); } }),
       h('span', { class: 'grow' }),
       phone ? null : h('button', { class: 'chip', type: 'button', text: 'Theme', onclick: function () { WS.lsSet('ws-live-theme', WS.liveTheme() === 'dark' ? 'light' : 'dark'); WS.render(); } }),
       ib('back', 'Leave Live', function () { WS.back(); }));

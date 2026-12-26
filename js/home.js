@@ -94,7 +94,7 @@ function askCard(rows) {
   rows.forEach(function (r) {
     var c = r.c, it = c.item;
     if (!it || !it.to) return;
-    var liftUnknown = c.sheet ? W.arrange(c.sheet, c.marks, it).liftUnknown : true;
+    var liftUnknown = c.sheet ? (W.guideOf(c.sheet) ? !(it.mods && it.mods.length) : W.arrange(c.sheet, c.marks, it).liftUnknown) : true;
     if (liftUnknown) lines.push((it.singer ? it.singer + ', ' : '') + r.title + ' naik ke ' + it.to + '-nya di mana?');
   });
   if (!lines.length) return null;

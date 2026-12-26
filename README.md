@@ -9,8 +9,8 @@ Open: https://ajthereal.github.io/worship/
 1. Copy the song list message from the WhatsApp group.
 2. Open the app, Paste list (or More, Paste a new list), paste, Read the list, then Save set.
 3. Home shows one "Do this next" card. Follow it until every song is ready.
-4. Each song has three steps. Chart: listen, fix chords with the number pads, press Chords are right. Loop: mark where a part starts and ends, slow it down, press I've got this part. Run: play it through once, press Ready.
-5. No chart yet: Tap in. Play the video, press Bar 1 when the section starts, tap the numbers as the chords change, Save to chart.
+4. Each song has three steps. Chart: listen, fix chords with the Roman numeral pads, press Chords are right. Loop: mark where a part starts and ends, slow it down, press I've got this part. Run: play it through once, press Ready.
+5. No chart yet: Tap in. Play the video, press Bar 1 when the section starts, tap the pads as the chords change, Save to chart.
 6. If the card says to ask a singer where the key goes up, copy the question and send it.
 7. On Sunday tap Stage.
 
@@ -20,6 +20,10 @@ Open: https://ajthereal.github.io/worship/
 - Change the map repeats, skips or moves a part, and marks where the key goes up. It is saved for this service only.
 - The screen stays awake. If it still turns off, set Auto-Lock to Never in Settings.
 - Full sheet opens the older scrolling view with staves.
+
+## Play-along chart
+
+Songs that have a play-along chart open in a new screen. Practice runs a marker over the recording, Stage shows large sections moved by tap or pedal. Change key sets the start key and where it goes up; the practice sound in those keys is made on the device and works offline. More has Full sheet, the Learn screen, Listen, Song details and Audio file.
 
 ## Full sheet, Practice, Listen, Keys
 
@@ -34,6 +38,8 @@ These are under the three dots in a song.
 ## Audio files
 
 Put one mp3 or m4a per song in the Drive folder "Worship Audio". In a song, More, Audio file, choose it, then download it to the phone. Safari and the home-screen app keep separate downloads, so download again in the one you use on stage.
+
+If Drive is not an option, open the song and tap Choose the recording on this iPad (also under Audio file). It stays on that device only, so choose it again on any other one.
 
 ## Share with the team
 

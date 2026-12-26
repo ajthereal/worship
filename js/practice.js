@@ -295,7 +295,7 @@ WS.viewPractice = function (v) {
     if (!song.audio) { st.msg = 'No audio linked yet. Open More, Audio file.'; drawWave(); drawPlay(); drawKey(); return; }
     A.init().then(function () {
       st.hasAudio = A.state(song.audio) === 'device';
-      if (!st.hasAudio) { st.msg = 'The audio is in Drive. Open More, Audio file, to download it to this phone.'; drawWave(); drawPlay(); drawKey(); return; }
+      if (!st.hasAudio) { st.msg = A.isLocal(song.audio) ? A.OTHER_DEVICE + ' Open More, Audio file.' : 'The audio is in Drive. Open More, Audio file, to download it to this phone.'; drawWave(); drawPlay(); drawKey(); return; }
       var shiftP = st.semis ? A.shiftedUrl(song.audio, st.semis) : Promise.resolve(null);
       return shiftP.then(function (su) {
         var wantShift = st.semis && !su;
@@ -466,7 +466,7 @@ WS.viewListen = function (v) {
     drawHead(); paintCtl(); drawUp();
     if (!x.song.audio) { x.checked = true; x.ok = false; st.msg = 'No audio linked to this song'; paintCtl(); drawUp(); return Promise.resolve(false); }
     return A.init().then(function () {
-      if (A.state(x.song.audio) !== 'device') { x.checked = true; x.ok = false; st.msg = 'Audio is not on this phone. Open More, Audio file.'; paintCtl(); drawUp(); return false; }
+      if (A.state(x.song.audio) !== 'device') { x.checked = true; x.ok = false; st.msg = A.isLocal(x.song.audio) ? A.OTHER_DEVICE : 'Audio is not on this phone. Open More, Audio file.'; paintCtl(); drawUp(); return false; }
       return A.url(x.song.audio).then(function (url) {
         x.ok = true; x.checked = true;
         if (!L.el) { L.el = new Audio(); L.el.preload = 'auto'; wire(L.el); }

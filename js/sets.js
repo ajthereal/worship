@@ -221,7 +221,10 @@ function savePasteDraft(choice) {
       var next = Object.assign({}, prev, it);
       if (it.t === 'song') {
         ['note', 'singer', 'trans'].forEach(function (k) { if (!it[k] && prev[k]) next[k] = prev[k]; });
-        if (!it.to) delete next.to;
+        // the same key as before keeps the keys chosen in Practice or Stage
+        if (it.key === (prev.key0 || prev.key) && (prev.key0 || prev.mods)) { next.key = prev.key; if (prev.mods) { next.to = prev.to; next.to0 = it.to || ''; } }
+        else { delete next.key0; delete next.mods; delete next.to0; }
+        if (!it.to && !next.mods) delete next.to;
         if (!it.alt) delete next.alt;
         if (prev.st && (prev.key !== it.key || (prev.to || '') !== (it.to || ''))) next.st = { chart: prev.st.chart };
       } else if (prev.trans) next.trans = prev.trans;
@@ -272,7 +275,7 @@ views.set = function (v) {
       m.appendChild(h('b', { text: WS.itemTitle(it) }));
       var line = [it.singer || '', it.only === 'chorus' ? 'Chorus only' : '', !s ? 'Not in library' : (!WS.hasSheet(s.id) ? 'No lead sheet' : '')].filter(Boolean).join(' · ');
       if (line) m.appendChild(h('small', { text: line }));
-      if (s && s.audio) m.appendChild(h('small', { text: WS.Audio.state(s.audio) === 'device' ? 'Audio on this device' : 'Audio in Drive' }));
+      if (s && s.audio) m.appendChild(h('small', { text: WS.Audio.state(s.audio) === 'device' ? 'Audio on this device' : WS.Audio.isLocal(s.audio) ? 'Audio on another device' : 'Audio in Drive' }));
     }
     var row = h('div', { class: 'li' + (it.t === 'cue' ? ' cue' : '') },
       h('button', { type: 'button', class: 'row grow', style: { textAlign: 'left', minHeight: '44px' }, 'aria-label': 'Open ' + WS.itemTitle(it), onclick: function () { if (!isDemo) editItem(set, i); else if (s) WS.openStage(set.id, i); } }, h('span', { class: 'n', text: String(i + 1) }), m),
@@ -302,8 +305,13 @@ function drawDownload(box, set) {
   var songs = itemsOf(set).filter(function (i) { return i.t === 'song'; }).map(function (i) { return songById(i.song); }).filter(function (s) { return s && s.audio; });
   if (!songs.length) { return; }
   var uniq = {}; songs = songs.filter(function (s) { if (uniq[s.audio]) return false; uniq[s.audio] = 1; return true; });
+  // recordings added on another device are not in Drive, so they are named instead of downloaded
+  var away = songs.filter(function (s) { return A.isLocal(s.audio) && A.state(s.audio) !== 'device'; });
+  songs = songs.filter(function (s) { return away.indexOf(s) < 0; });
   var todo = songs.filter(function (s) { return A.state(s.audio) !== 'device'; });
   var card = h('div', { class: 'card', style: { margin: '8px 0' } });
+  if (away.length) card.appendChild(h('p', { class: 'note', text: away.map(function (s) { return s.title; }).join(', ') + ': ' + A.OTHER_DEVICE }));
+  if (!songs.length) { box.appendChild(card); return; }
   if (!todo.length) {
     card.appendChild(h('div', { class: 'row' }, h('span', { class: 'tag ok', text: 'Ready offline' }), h('span', { class: 'small', text: 'All ' + songs.length + ' audio files are on this device.' })));
     box.appendChild(card); return;
@@ -378,6 +386,7 @@ function editItem(set, i) {
     return;
   }
   var song = songById(it.song);
+  var was = { key: it.key || (song && song.key) || '', to: it.to || '' };
   var keySel = WS.keySelect(it.key || (song && song.key) || '', function (v) { it.key = v; }, true);
   var toSel = WS.keySelect(it.to || '', function (v) { it.to = v; }, true);
   var singer = h('input', { type: 'text', value: it.singer || '' }), note = h('input', { type: 'text', value: it.note || '' });
@@ -393,6 +402,11 @@ function editItem(set, i) {
       h('button', { class: 'btn grow', text: 'Learn this song', onclick: function () { s.close(); WS.openLearn(song.id, set.id, i); } })) : null,
     h('div', { class: 'row' }, h('button', { class: 'btn bad grow', text: 'Remove', onclick: function () { items.splice(i, 1); save(); s.close(); render(true); } }),
       h('button', { class: 'btn pri grow', text: 'Save', onclick: function () {
+        if (it.mods) {
+          if ((it.to || '') !== was.to) { delete it.mods; delete it.to0; }
+          else if (it.key !== was.key) { var d = W.semitoneShift(was.key, it.key); it.mods = it.mods.map(function (m) { return { s: m.s, p: m.p, k: W.transposeKeyName(m.k, d) }; }); it.to = it.mods[it.mods.length - 1].k; if (it.to0) it.to0 = W.transposeKeyName(it.to0, d); }
+        }
+        if (it.key !== was.key) delete it.key0;
         it.singer = singer.value.trim(); it.note = note.value.trim(); it.trans = trans.value.trim(); it.only = only.checked ? 'chorus' : '';
         if (it.only === 'chorus' && !/chorus only/i.test(it.note)) it.note = (it.note ? it.note + '; ' : '') + 'Chorus only';
         if (!it.to) delete it.to;

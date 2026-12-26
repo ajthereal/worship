@@ -86,7 +86,7 @@ WS.viewTranscribe = function (v) {
     if (!T.peaks) {
       if (demo) emptyEl.textContent = 'The demo song has no audio. Bars still work: tap a bar to select it.';
       else if (!song.audio) emptyEl.textContent = 'No audio linked. Open More, Audio file, to link one from Drive.';
-      else if (A.state(song.audio) !== 'device') emptyEl.textContent = 'The audio is in Drive. Download it to this device to see the waveform.';
+      else if (A.state(song.audio) !== 'device') emptyEl.textContent = A.isLocal(song.audio) ? A.OTHER_DEVICE : 'The audio is in Drive. Download it to this device to see the waveform.';
       else emptyEl.textContent = 'Reading the audio…';
       emptyEl.style.alignItems = 'flex-end'; emptyEl.style.paddingBottom = '6px'; emptyEl.style.pointerEvents = 'none';
     }
@@ -98,7 +98,7 @@ WS.viewTranscribe = function (v) {
     WS.clear(gtools);
     if (demo) return;
     if (!song.audio || A.state(song.audio) !== 'device') {
-      if (song.audio) add(gtools, h('button', { class: 'btn sm acc', text: 'Download audio', onclick: function () { WS.audioSheet(song, function () { loadAudio(); }); } }));
+      if (song.audio) add(gtools, h('button', { class: 'btn sm acc', text: A.isLocal(song.audio) ? 'Choose the file' : 'Download audio', onclick: function () { WS.audioSheet(song, function () { loadAudio(); }); } }));
       else add(gtools, h('button', { class: 'btn sm', text: 'Link audio from Drive', onclick: function () { WS.audioSheet(song, function () { loadAudio(); }); } }));
       return;
     }

@@ -27,8 +27,11 @@ Plain scripts loaded by `index.html` in this order, all with `?v=N`. No build st
 - `js/app.js`: router, song menu, audio sheet, help, connect, settings, new song.
 - `js/sets.js`: All sets, WhatsApp paste, set view, share link, share view, song mode dispatcher.
 - `js/live.js`, `js/transcribe.js`, `js/practice.js` (Practice and Listen), `js/keys.js` (Keys, mic, MIDI), `js/piano.js`.
+- `js/guide.js` + `css/guide.css`: the Practice and Stage chart of a song whose sheet has `guide` (see below). `WS.guideView(v, 'practice'|'stage')`; `views.learn` and `views.stage` hand over to it when the guide fits. All styles are scoped under `.gd`. Learn stays reachable with `{k:'learn', old:true}` (More, Learn screen).
+- `js/keyshift-worker.js`: pitch shifter with a key schedule, used by `A.makeKeyCopy`.
+- `vendor/fonts/`: Fira Sans and Roboto Slab (licenses beside them), used only by the guide view.
 - `js/player.js`: YouTube IFrame and audio players behind one interface, with plain error messages.
-- `js/chart.js`: shared chart drawing (key header, bars, blocks, rhythm) and `WS.songCtx` for Learn and Stage. Chord names or numbers is one setting, `ws-chord-view` (`name` or `num`), via `WS.chordView()`, `WS.setChordView(v)` and the `WS.numBtn` `1 4 5` button (Learn, Stage; Live has its own chip). Numbers come from `nashParts`/`nashSym` in `core.js`; editing always uses real chord names.
+- `js/chart.js`: shared chart drawing (key header, bars, blocks, rhythm) and `WS.songCtx` for Learn and Stage. Chord names or Roman numerals is one setting, `ws-chord-view` (`name` or `num`), via `WS.chordView()`, `WS.setChordView(v)` and the `WS.numBtn` `I IV V` button (Learn, Stage; Live has its own chip). Numbers come from `nashParts`/`nashSym` in `core.js`; editing always uses real chord names.
 - `js/home.js`: Home (next service, "Do this next", progress, the question to ask before rehearsal), More menu, Songs.
 - `js/learn.js`: Learn, one song in three steps (1 Chart, 2 Loop, 3 Run), number pads, Tap in, band hits.
 - `js/stage.js`: Stage, the dark service screen that follows the song map. Buttons, arrow keys and pedals.
@@ -86,6 +89,16 @@ When you write `wsongs` or `wsets` through the Google Sheets connector:
 1. Screenshot of a WhatsApp song list: parse it like the app does (`Title (singer) KEY` or `KEY1/KEY2`, `/ Reff Only` means `only:'chorus'`, lines like `DOA` become cues such as `Prayer`, up to 2 YouTube links per song). Write a `wsets` row and new `wsongs` stubs (title, key, links, empty chart) with RAW input.
 2. "Transcribe <song>": you cannot listen to YouTube. Write the chart only from a progression AJ confirms, from an official chart he sends, or from an audio file he uploads to the chat. A draft from a web chart gets `marks._src` `web`, the church book gets `book`. A song without a sheet can carry its draft in `chart`. Chords and roadmap only, no lyrics. Claude cannot write a `wsheets` row by hand easily (it is compressed), so give AJ the typed bars to paste into Full sheet, or a `chart` text for a song that has no sheet yet.
 
+## Guide (Practice and Stage)
+
+A lead sheet may carry `guide`: `{v:1, P0: seconds of beat 0, B: seconds per beat, b0?: beat of the first bar (default 0), end, endb, nb: bar count, cues:{barIndex:[[beat,text,up 1|0]]}, secs:[{n:'CHORUS 1', cue:'full band', play:2, lines:[4,4]}]}`. Chords, rhythm and barlines come from `sheet.bars`; `lines` are bar counts that run through `bars` in order. A guide counts only if `nb` equals the number of bars, else the old screens are used and a toast says why. In `ev`, a hit with `g:1` is written rhythm and drawn black. The maths is `guideOf`, `guideSections`, `guideSchedule`, `guideChordParts`, `guidePlan`, `guideEdit` in `core.js`.
+
+Keys of a service live on the set item: `key` (start key), `mods` `[{s: section index in guide.secs, p: which time through (1-based), k:'F'}]`, `key0` (the set list's key, stored the first time the start key is changed in this view). With mods, `to` is the key of the last one, and `to0` keeps the set list's own `to` ('' if none) so it is put back when the last mod is removed or on reset. Without a set the same `{key, mods}` is in `marks._keys`.
+
+## Recordings from the device
+
+`song.audio` is `dev:<songId>` for a file picked on the device (`A.addLocal`, stored like a finished download). It is never requested from Drive; another device is told to choose the file too. A copy in service keys is in the IndexedDB `shift` store under `<audio id>:k<schedule code>`, one shifted copy per song.
+
 ## Lead sheet
 
 Stored in `wsheets` as JSON, edited in Learn and in Full sheet (`js/transcribe.js`), drawn by `js/notation.js`.
@@ -100,7 +113,7 @@ Stored in `wsheets` as JSON, edited in Learn and in Full sheet (`js/transcribe.j
 
 - `sub` is units per whole note (8 = eighths, 16 = sixteenths). `at` and `d` are in units from the bar start. `ch` are chord symbols. `len` (for example `'2/4'`) is the length of this one bar only; the next bar is back in the meter in force (`time` changes the meter from that bar on, `len` does not). `resolveBars` gives `odd: true`, plus `meter` and `mbu` (the meter in force; BPM counts in `mbu`). `blocks` treats different lengths as different parts. In a section, Learn has "Bar length" and "Add 2-beat bar"; Tap in has − and + for the chosen bar (drafts keep `lens`); Full sheet bar options has "This bar only". Odd bars show a small badge (`WS.barEl`, chord grid, Tap in) and their time signature in the staff view. The audio analyzer still assumes equal bars. `ev` is the band rhythm: `s` slash comp, `h` hit, `n` pitched note or voicing (`p` is a list like `['C4','E4']`), `r` rest. `a` is the accent: `>`, `^` (marcato) or `.`. `tie` ties into the next event. A push is a one-unit hit tied into the next beat, with the chord one unit early.
 - `mark` is the rehearsal letter, `label` the section name. `ending` is `'1.'` or `'2.'`. `ds` is the jump text (D.S. al Coda and so on). `key`, `time`, `tempo` on a bar are changes from that bar on. Chords are stored in the key in force at that bar.
-- Transposing shifts every chord, pitch and key change by the same number of semitones. Spelling follows the key in force (F, Bb, Eb, Ab, Db, Gb and their relative minors use flats, others sharps). Nashville numbers are relative to the key in force and do not change when transposing.
+- Transposing shifts every chord, pitch and key change by the same number of semitones. Spelling follows the key in force (F, Bb, Eb, Ab, Db, Gb and their relative minors use flats, others sharps). Roman numerals (`nashParts`, `nashSym`) are relative to the key in force and do not change when transposing.
 - Section names: Reff and Ref = Chorus, Bait = Verse, Pre-Reff = Pre-Chorus, Ending = Outro. Chorus-only items show the Chorus and Tag sections.
 
 ### Typed bar syntax

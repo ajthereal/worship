@@ -7,8 +7,19 @@ var h = WS.h, add = WS.add, ib = WS.ib, toast = WS.toast, views = WS.views;
 var FULL_NAME = function (b) { return b.name; };
 function btn(cls, text, fn, attrs) { return h('button', Object.assign({ type: 'button', class: cls, text: text, onclick: fn }, attrs || {})); }
 
+// the item Stage should show: the one asked for, else the first song
+function itemIndex(v, items) {
+  if (!(v.idx >= 0) || v.idx >= items.length) { v.idx = 0; for (var i = 0; i < items.length; i++) if (items[i].t === 'song') { v.idx = i; break; } }
+  return v.idx;
+}
+
 views.stage = function (v) {
   var set = WS.setById(v.setId);
+  // a song with a play-along chart has its own Stage (js/guide.js)
+  if (set && set.deleted !== '1') {
+    var first = WS.itemsOf(set)[itemIndex(v, WS.itemsOf(set))];
+    if (first && first.t === 'song' && WS.guideCheck(first.song)) return WS.guideView(v, 'stage');
+  }
   var root = h('div', { class: 'stg' });
   if (!set || set.deleted === '1') {
     add(root, h('div', { class: 'stg-msg' }, h('p', { text: 'This set is gone.' }), btn('sb', 'Back', WS.back)));
@@ -17,18 +28,20 @@ views.stage = function (v) {
   var head = h('header', { class: 'stg-head' }), mapEl = h('div', { class: 'stg-map', role: 'group', 'aria-label': 'Song map' });
   var view = h('div', { class: 'stg-view' }), foot = h('footer', { class: 'stg-foot' });
   add(root, head, mapEl, view, foot);
-  var st = { cur: 0, edit: false, hist: [], full: {}, wl: null, demo: {}, dead: false };
+  var st = { cur: v.end ? 9999 : 0, edit: false, hist: [], full: {}, wl: null, demo: {}, dead: false };
   var items = [], it = null, C = null, arr = null;
+  v.end = false; // only for arriving from the item after this one
 
   function load() {
     set = WS.setById(v.setId);
     items = set ? WS.itemsOf(set) : [];
-    if (!(v.idx >= 0) || v.idx >= items.length) { v.idx = 0; for (var i = 0; i < items.length; i++) if (items[i].t === 'song') { v.idx = i; break; } }
-    it = items[v.idx] || null;
+    it = items[itemIndex(v, items)] || null;
+    if (it && it.t === 'song' && WS.guideCheck(it.song)) { WS.replaceTop({ k: 'stage', setId: v.setId, idx: v.idx, end: st.cur === 9999 }); return false; }
     C = it && it.t === 'song' ? WS.songCtx(it.song, v.setId, v.idx) : null;
     if (C && C.item && set.id === 'demo-set' && st.demo[v.idx]) C.item.map = st.demo[v.idx];
     arr = C && C.song && C.chords ? W.arrange(C.sheet, C.marks, Object.assign({}, C.item, { showFull: !!st.full[v.idx] })) : null;
     if (arr) st.cur = Math.max(0, Math.min(st.cur, arr.entries.length - 1));
+    return true;
   }
   function goItem(i, atEnd) {
     if (i < 0) { toast('This is the first item.'); return; }
@@ -194,8 +207,7 @@ views.stage = function (v) {
       h('div', { class: 'then' }, h('div', { class: 't', text: ni.t }), h('div', { class: 's', text: ni.s })));
   }
   function draw() {
-    if (st.dead) return;
-    load();
+    if (st.dead || !load()) return;
     root.classList.toggle('editing', st.edit);
     drawHead(); drawMap(); drawFoot(); view.scrollTop = 0;
     st.lifted = !!(arr && arr.entries[st.cur] && arr.entries[st.cur].lifted);
@@ -207,7 +219,7 @@ views.stage = function (v) {
   // draw again without losing the place in the song
   function redrawInPlace() {
     var keep = view.scrollTop;
-    draw(); if (!arr) return; view.scrollTop = keep; paint();
+    draw(); if (st.dead || !arr) return; view.scrollTop = keep; paint();
   }
 
   /* ----- wake lock, keys ----- */

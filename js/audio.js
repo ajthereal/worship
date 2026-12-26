@@ -84,6 +84,42 @@ A.suggest = function (title, files) {
   return bs >= 0.6 ? best : null;
 };
 
+/* recordings picked from the device itself. Their id is 'dev:' + song id and they are never asked of Drive. */
+A.isLocal = function (id) { return /^dev:/.test(String(id || '')); };
+A.OTHER_DEVICE = 'This recording was added on another device. Choose the file here too.';
+var PART = 3 * 1048576;
+var MIME = { m4a: 'audio/mp4', mp4: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', aac: 'audio/aac' };
+function spaceError(e) {
+  if (e && (e.name === 'QuotaExceededError' || /space/i.test(e.message || ''))) return { message: 'This device is out of space for audio. Free some in Settings, Storage.' };
+  return e && e.message ? e : { message: 'The file could not be saved on this device.' };
+}
+A.addLocal = function (id, file, o) {
+  o = o || {};
+  if (!file || !file.size) return Promise.reject({ message: 'That file is empty.' });
+  var ext = String(file.name || '').split('.').pop().toLowerCase();
+  var mime = file.type && /^audio\//.test(file.type) ? file.type : MIME[ext] || file.type || 'audio/mpeg';
+  var n = Math.ceil(file.size / PART);
+  // only a file this browser can play replaces what was there
+  return A.init().then(function () { return decodeBuf(file); }).then(function () { return A.remove(id); }).then(function () { return A.removeCopies(id); }).then(function () {
+    function step(i) {
+      return file.slice(i * PART, (i + 1) * PART).arrayBuffer().then(function (buf) { return put('parts', id + ':' + i, buf); }).then(function () {
+        if (o.onProgress) o.onProgress(i + 1, n);
+        if (i + 1 < n) return step(i + 1);
+      });
+    }
+    return step(0).then(function () {
+      var m = { id: id, name: file.name || 'Recording', got: n, n: n, size: file.size, part: file.size, mime: mime, done: true, ts: Date.now() };
+      return put('files', id, m).then(function () { A.meta[id] = m; });
+    }).catch(function (e) {
+      for (var i = 0; i < n; i++) del('parts', id + ':' + i).catch(function () { /* nothing to clean */ });
+      throw spaceError(e);
+    });
+  }).then(function () {
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () { /* ignore */ }); } catch (e) { /* ignore */ }
+    WS.emit('audio'); return A.meta[id];
+  }).catch(function (e) { throw spaceError(e); });
+};
+
 /* download: one 3 MB part at a time, each part stored when it arrives, resumable */
 function b64bytes(s) { var a = atob(s), u = new Uint8Array(a.length); for (var i = 0; i < a.length; i++) u[i] = a.charCodeAt(i); return u; }
 function fetchPart(conn, id, i, tries) {
@@ -101,6 +137,7 @@ function fetchPart(conn, id, i, tries) {
 A.running = {};
 A.download = function (id, o) {
   o = o || {};
+  if (A.isLocal(id)) return Promise.reject({ message: A.OTHER_DEVICE });
   var conn = WS.S.conn;
   if (!conn) return Promise.reject({ message: 'Connect to your Sheet first, then audio can download.' });
   if (A.running[id]) return A.running[id].promise;
@@ -257,6 +294,80 @@ A.shiftedList = function () {
   return allKeys('shift').then(function (keys) { return Promise.all(keys.map(function (k) { return get('shift', k).then(function (v) { return { key: k, size: v ? v.size : 0, ts: v ? v.ts : 0 }; }); })); });
 };
 A.removeShifted = function (key) { if (A.urls[key]) { URL.revokeObjectURL(A.urls[key]); delete A.urls[key]; } return del('shift', key); };
+A.removeCopies = function (id) {
+  return allKeys('shift').then(function (keys) { return Promise.all(keys.filter(function (k) { return String(k).indexOf(id + ':') === 0; }).map(A.removeShifted)); });
+};
+function shiftError(e) {
+  if (e && e.name === 'QuotaExceededError' || e && /ran out of space/i.test(e.message || '')) return { message: 'This device is out of space for the shifted copy. Free some in Settings, Storage.' };
+  if (e instanceof RangeError || (e && /memory|allocation/i.test(String(e.message || e)))) return { message: 'This device ran out of memory while shifting the pitch. Close other apps and try again.' };
+  return e && e.message ? e : { message: 'The pitch shifter stopped.' };
+}
+
+/* a copy in the keys of one service: the recording shifted by a schedule [[from second, semitones], ...] */
+function schedCode(sched) {
+  var t = JSON.stringify(sched.map(function (g) { return [Math.round(g[0] * 100) / 100, g[1]]; })), n = 2166136261;
+  for (var i = 0; i < t.length; i++) n = Math.imul(n ^ t.charCodeAt(i), 16777619);
+  return 'k' + (n >>> 0).toString(36);
+}
+A.keyCopyKey = function (id, sched) { return id + ':' + schedCode(sched); };
+A.keyCopyUrl = function (id, sched) { return A.shiftedUrl(id, schedCode(sched)); };
+A.keyRuns = {}; // one render per song
+A.makeKeyCopy = function (id, sched, o) {
+  o = o || {};
+  var key = A.keyCopyKey(id, sched), old = A.keyRuns[id];
+  if (old) {
+    if (old.key === key) { old.onProgress = o.onProgress; return old.job; }
+    old.job.cancel();
+  }
+  var run = { key: key, onProgress: o.onProgress }, workers = [], stopped = false, stop = null;
+  function check() { if (stopped) throw { message: 'Cancelled.', cancelled: true }; }
+  var halt = new Promise(function (res, rej) { stop = rej; });
+  var work = A.blob(id).then(function (b) { return b.arrayBuffer(); }).then(function (ab) {
+    check();
+    var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!OAC) throw { message: 'This browser cannot decode audio.' };
+    var oc = new OAC(2, 1, 44100);
+    return new Promise(function (res, rej) {
+      var bad = function () { rej({ message: 'This audio file could not be read. Try an mp3 or m4a.' }); };
+      var p = oc.decodeAudioData(ab, res, bad);
+      if (p && p.then) p.then(res, bad);
+    });
+  }).then(function (buf) {
+    check();
+    var C = Math.min(2, buf.numberOfChannels), L = buf.length, sr = buf.sampleRate, done = [0, 0];
+    return Promise.all([0, 1].slice(0, C).map(function (c) {
+      return new Promise(function (res, rej) {
+        var w;
+        try { w = new Worker('js/keyshift-worker.js'); } catch (e) { rej({ message: 'This browser cannot run the pitch shifter in the background.' }); return; }
+        workers.push(w);
+        w.onerror = function (e) { rej({ message: 'The pitch shifter stopped: ' + (e && e.message || 'unknown error') }); };
+        w.onmessage = function (e) {
+          var m = e.data;
+          if (m.p != null) { done[c] = m.p; if (run.onProgress) run.onProgress((done[0] + done[C - 1]) / 2); }
+          else if (m.err) rej({ message: m.err });
+          else { w.terminate(); res(m.z); }
+        };
+        var x = buf.getChannelData(c).slice();
+        w.postMessage({ x: x, sr: sr, segs: sched }, [x.buffer]);
+      });
+    })).then(function (out) {
+      check();
+      var z = new Int16Array(L * C);
+      for (var c = 0; c < C; c++) { var q = out[c]; for (var i = 0; i < L; i++) z[i * C + c] = q[i]; }
+      var blob = new Blob([wavHeader(L * C * 2, sr, C), z.buffer], { type: 'audio/wav' });
+      // one shifted copy per song
+      return A.removeCopies(id).then(function () { check(); return put('shift', key, { blob: blob, size: blob.size, ts: Date.now() }); }).then(function () { WS.emit('audio'); return blob.size; });
+    });
+  });
+  function end() { workers.forEach(function (w) { w.terminate(); }); if (A.keyRuns[id] === run) delete A.keyRuns[id]; }
+  run.job = {
+    promise: Promise.race([work, halt]).then(function (n) { end(); return n; }, function (e) { end(); throw shiftError(e); }),
+    cancel: function () { stopped = true; end(); stop({ message: 'Cancelled.', cancelled: true }); }
+  };
+  A.keyRuns[id] = run;
+  return run.job;
+};
+
 // Prepare a copy shifted by `semis` semitones. Keeps one copy per song: older ones for the same song are removed.
 A.prepareShift = function (id, semis, o) {
   o = o || {};
