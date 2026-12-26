@@ -16,7 +16,7 @@ function setCard(set) {
     set.id === 'demo-set' ? h('span', { class: 'tag demo', text: 'Demo' }) : null);
 }
 views.allsets = function () {
-  var page = h('div', { class: 'page' });
+  var page = h('div', { class: 'page allsets' });
   page.appendChild(WS.topBar('All sets'));
   page.appendChild(h('button', { class: 'btn pri block', style: { minHeight: '56px', fontSize: '17px', margin: '6px 0 4px' }, type: 'button', onclick: function () { PASTE = null; go({ k: 'paste', fresh: true }); }, html: icon('plus') + '<span>New from WhatsApp</span>' }));
   var sets = live(S.sets), today = W.todayISO();
@@ -28,8 +28,9 @@ views.allsets = function () {
       h('button', { class: 'btn', text: 'Try it with the Doa Puasa list', onclick: function () { PASTE = null; go({ k: 'paste', sample: true }); } })));
     if (!S.conn) page.appendChild(h('p', { class: 'note', text: 'Everything works on this device without a connection. Tap the pill at the top to connect your Sheet.' }));
   }
-  if (up.length) { page.appendChild(h('h2', { class: 'sec', text: 'Upcoming' })); up.forEach(function (s) { page.appendChild(setCard(s)); }); }
-  if (past.length) { page.appendChild(h('h2', { class: 'sec', text: 'Past' })); past.forEach(function (s) { page.appendChild(setCard(s)); }); }
+  var cols = h('div', { class: 'setcols' + (up.length && past.length ? ' two' : '') });
+  [['Upcoming', up], ['Past', past]].forEach(function (g) { if (g[1].length) cols.appendChild(h('div', null, h('h2', { class: 'sec', text: g[0] }), g[1].map(setCard))); });
+  page.appendChild(cols);
   page.appendChild(h('h2', { class: 'sec', text: 'Demo' }));
   page.appendChild(setCard(WS.setById('demo-set')));
   var off = WS.on('data', function () { render(true); });
@@ -49,6 +50,7 @@ views.paste = function (v) {
   var page = h('div', { class: 'page' });
   page.appendChild(WS.topBar('New set', { noPill: true }));
   if (!PASTE.draft) {
+    page.classList.add('pastein');
     var read;
     var ta = h('textarea', { rows: 12, placeholder: 'Paste the WhatsApp message here', 'aria-label': 'WhatsApp message', autocapitalize: 'off', spellcheck: 'false', style: { minHeight: '220px' } });
     ta.value = PASTE.text;
@@ -248,6 +250,7 @@ views.set = function (v) {
     return h('div', { class: 'scroll' }, page);
   }
   var items = itemsOf(set), isDemo = set.id === 'demo-set';
+  page.classList.add('setview');
   page.appendChild(h('div', { class: 'top' }, ib('back', 'Back', WS.back), h('div', { class: 'ttl' }, h('div', { class: 's', text: set.date ? W.fmtDate(set.date, true) : 'No date' }), h('div', { class: 't', style: { fontSize: '22px' }, text: set.name || 'Untitled set' })),
     isDemo ? null : ib('edit', 'Edit name and date', function () { editSetMeta(set); })));
   var hasAny = items.some(function (i) { return i.t === 'song'; });

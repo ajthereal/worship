@@ -39,6 +39,10 @@ Plain scripts loaded by `index.html` in this order, all with `?v=N`. No build st
 
 When any app file changes: raise `V` in `sw.js` and every `?v=` in `index.html` (they must match, and `SHELL` in `sw.js` must list every file).
 
+## Layout
+
+Phone: under 600 px wide. iPad portrait: 600 to 899 px, portrait (Stage and song headers wrap, the Live song list is a strip on top). Wide: 900 px and up (Home, Songs and Listen use two columns, Learn puts the player beside the chart; 1024 x 1366 counts as wide). Wide landscape also splits All sets, Paste result and Practice and compacts Full sheet. Taller loop bars, tap pads and Keys read-outs need 600 x 600. Layout rules live in media queries at the end of `css/flow.css`. Prefer CSS over `WS.isWide` so rotation just works.
+
 ## Data (Google Sheet "HQ Data", through AJ's Apps Script)
 
 API: `GET url?token=T&name=<tab>` returns `{rows:[...]}` or `{error:'token'|'server'|...}`. `POST url` with `Content-Type: text/plain` and body `{token, name, rows}` overwrites the whole tab. An empty write over data is refused (`empty-refused`). All values are strings. Reference: the HQ app (`getTab`, `postTab`).

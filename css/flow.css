@@ -185,8 +185,8 @@ svg.up { width: .55em; height: .55em; flex: none; }
 /* tap in */
 .tapview { display: flex; flex-direction: column; gap: 8px; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 .tapsecs, .secchips { display: flex; gap: 8px; overflow-x: auto; flex: none; padding: 2px; }
-.sec { min-height: 44px; flex: 1 0 auto; padding: 0 14px; border-radius: 6px; background: var(--seg); font-size: 17px; font-weight: 800; white-space: nowrap; }
-.sec.on { background: var(--k); color: var(--kf); }
+button.sec { min-height: 44px; flex: 1 0 auto; padding: 0 14px; border-radius: 6px; background: var(--seg); font-size: 17px; font-weight: 800; white-space: nowrap; }
+button.sec.on { background: var(--k); color: var(--kf); }
 .tapmsg { font-size: 15px; font-weight: 600; color: var(--mut); min-height: 20px; }
 .tapgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 6px; }
 .tbar { position: relative; height: 56px; border-left: 2px solid var(--ink); background: var(--card); text-align: left; min-width: 0; }
@@ -363,5 +363,176 @@ svg.up { width: .55em; height: .55em; flex: none; }
   .cur-name { flex-basis: 100%; }
   .stg.editing .stg-foot .sb { font-size: 15px; min-height: 48px; padding: 0 8px; }
 }
-/* keep the Saved message off the number pads and Stage buttons */
-body:has(.learn) #toast, body:has(.stg) #toast { bottom: auto; top: calc(var(--safe-t) + 8px); }
+/* keep the Saved message off the number pads */
+body:has(.learn) #toast { bottom: auto; top: calc(var(--safe-t) + 8px); }
+
+/* ==================== Layout: iPad and shared fixes ====================
+   Phone: width under 600. iPad portrait: 600-899 portrait. Wide: 900 and up. Keep this block last. */
+
+/* tap targets at least 44 px */
+.seg button { height: 44px; white-space: nowrap; }
+.pill { min-height: 44px; }
+.ph-chips .chip { height: 44px; border-radius: 22px; }
+.sheet .seg { display: flex; }
+.sheet .seg button { flex: 1 1 0; }
+.lib input[type=search] { flex: none; margin-top: 12px; }
+
+/* long names on the song map are never cut at the start */
+.chip-m.long { grid-column: span 2; }
+.chip-m .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* a clear gap between chords that follow each other in a bar */
+.chs .slot:not(:empty):has(+ .slot:not(:empty)) { padding-right: .3em; }
+.ph-main, .ph-side { display: contents; }
+.ph-main > *, .ph-side > * { flex: none; }
+
+/* Stage messages sit over the "Then ..." text, away from the header, Next and the chords */
+body:has(.stg) #toast { left: auto; right: calc(var(--safe-r) + 28px); bottom: calc(var(--safe-b) + 14px); transform: translateY(8px); max-width: min(420px, calc(100vw - 540px)); min-height: 60px; display: flex; align-items: center; padding: 6px 14px; line-height: 1.3; }
+body:has(.stg) #toast.show { transform: none; }
+body:has(.stg.editing) #toast { bottom: calc(var(--safe-b) + 160px); }
+@media (max-width: 599px) {
+  body:has(.stg) #toast { left: calc(var(--safe-l) + 12px); right: calc(var(--safe-r) + 12px); max-width: none; min-height: 0; bottom: calc(var(--safe-b) + 6px); }
+}
+
+/* Keys: fits a phone, and the song picker */
+.keys.pick-song { min-height: 0; width: 100%; max-width: 760px; margin: 0 auto; }
+.keys.pick-song h1 { margin: 0; font-size: 26px; font-weight: 900; }
+.keys.pick-song .srow { flex: none; }
+@media (max-width: 599px) {
+  .keys .read { flex-wrap: wrap; gap: 8px 16px; }
+  .keys .read > div:not(.chroma) { width: auto !important; flex: 1 1 0; min-width: 0; }
+  .keys .chroma { flex-basis: 100%; margin: 0; justify-content: space-between; }
+}
+
+@media (min-width: 600px) {
+  /* Set view */
+  .setview .li { min-height: 68px; gap: 14px; }
+  .setview .li .n { font-size: 16px; }
+  .setview .li .m b { font-size: 18px; }
+  .setview .li .m small { font-size: 15px; }
+  .setview .li .k { font-size: 20px; font-weight: 800; }
+  .setview .top .ttl .s { font-size: 15px; }
+  .setview .btn { font-size: 17px; }
+  /* Paste: the box takes the free height */
+  .page.pastein { min-height: 100%; display: flex; flex-direction: column; padding-bottom: calc(24px + var(--safe-b)); }
+  .page.pastein > * { flex: none; }
+  .page.pastein > textarea { flex: 1 0 220px; resize: none; }
+}
+
+/* iPad: bigger loop bars and tap pads */
+@media (min-width: 600px) and (min-height: 600px) {
+  .learn.step-2:not(.tapping) .lr-main { flex: 1 0 auto; }
+  .learn.step-2 .lr-main > .loopbars { flex: 1 0 calc(var(--rows) * 86px); max-height: calc(var(--rows) * 150px); grid-auto-rows: minmax(80px, 1fr); }
+  .learn.step-2 .loopbars .chs { font-size: clamp(30px, 5vw, 52px); }
+  .learn.tapping .pads.tap .pad { height: clamp(82px, calc((100dvh - 580px) / 2), 130px); }
+  .learn.tapping .tbar { height: clamp(68px, calc((100dvh - 500px) / 4), 80px); }
+  .learn.tapping .tbar .ch { top: 18px; }
+}
+@media (min-width: 600px) and (min-height: 600px) and (orientation: portrait) {
+  .learn.tapping .pads.tap .pad { height: clamp(82px, calc((100dvh - 890px) / 2), 130px); }
+}
+
+/* iPad: Keys keeps the piano a playing size and gives the rest to the read-outs */
+@media (min-width: 600px) and (min-height: 600px) {
+  .keys .pwrap { flex: 0 0 min(340px, 42vh); }
+  .keys .read { flex: 1 1 auto; flex-wrap: wrap; justify-content: center; align-content: center; gap: 24px 40px; }
+  .keys .read > div:not(.chroma) { width: auto !important; flex: 1 1 0; min-width: 0; text-align: center; }
+  .keys .read .lbl { font-size: 18px; justify-content: center; }
+  .keys .read .v { font-size: clamp(64px, 11vw, 128px); }
+  .keys .read .small { font-size: 18px; }
+  .keys .chroma { flex-basis: 100%; margin: 0; justify-content: center; gap: 10px; }
+}
+
+/* iPad portrait */
+@media (min-width: 600px) and (max-width: 899px) and (orientation: portrait) {
+  /* the title gets its own line, buttons go below */
+  .shead:not(.phone) { flex-wrap: wrap; }
+  .shead:not(.phone) .modeseg { order: 5; width: 100%; }
+  .shead:not(.phone) .modeseg button { flex: 1; }
+  .stg-head { flex-wrap: wrap; row-gap: 8px; }
+  .stg-head .ttl { flex: 1 1 calc(100% - 130px); }
+  .stg-head h1 { white-space: normal; }
+  .stg-head .ttl + .sb { margin-left: auto; }
+  /* Live: the song list becomes a strip on top, so the staff gets the full width */
+  .live:not(.phone) { flex-direction: column; }
+  .live:not(.phone) .rail { width: auto; flex: none; flex-direction: row; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; padding: calc(var(--safe-t) + 8px) 12px 8px; gap: 6px; }
+  .live:not(.phone) .rail .rh, .live:not(.phone) .rail .foot { display: none; }
+  .live:not(.phone) .rail .ri { width: auto; flex: none; min-height: 48px; }
+  .live:not(.phone) .rail .box { flex: none; max-width: 280px; padding: 6px 12px; }
+  .live:not(.phone) .lhead { padding: 10px 24px 4px; }
+  .live:not(.phone) .roadmap { padding: 4px 24px; }
+  .live:not(.phone) .stage { padding: 0 16px; }
+  .live:not(.phone) .stage .inner { left: 16px; right: 16px; }
+  .live:not(.phone) .ltools { padding: 6px 16px calc(8px + var(--safe-b)); }
+  .live:not(.phone) .ltools .chip { min-width: 44px; padding: 0 10px; }
+}
+.live .pagehint { position: static; flex: none; min-height: 18px; line-height: 18px; text-align: right; padding: 0 calc(var(--safe-r) + 20px); }
+@media (orientation: landscape) {
+  .live:not(.phone) .rail .ri .t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.2; }
+}
+
+/* wide screens */
+@media (min-width: 900px) {
+  .home.dash, .home.lib { max-width: 1240px; }
+  .mainnav { max-width: 1240px; }
+  .home.dash { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-rows: auto auto auto auto 1fr; column-gap: 36px; align-content: start; }
+  .home.dash > * { grid-column: 1; }
+  .home.dash > .hbar { grid-column: 1 / -1; grid-row: 1; }
+  .home.dash > .htitle { grid-row: 2; }
+  .home.dash > .next { grid-row: 3; }
+  .home.dash > .ask { grid-row: 4; align-self: start; }
+  .home.dash > .songlist { grid-column: 2; grid-row: 2 / span 4; align-self: start; margin-top: 0; }
+  .lib .songlist { display: block; columns: 2; column-gap: 36px; }
+  .lib .songlist .srow { break-inside: avoid; }
+  /* Listen: player left, Up next right */
+  .listen .ph-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 32px !important; align-content: start; width: 100%; max-width: 1240px; margin: 0 auto; }
+  .listen .ph-body > * { grid-column: 1; }
+  .listen .ph-body > :last-child { grid-column: 2; grid-row: 1 / span 3; }
+}
+@media (min-width: 900px) and (orientation: landscape) {
+  .page.allsets, .page.setview, .page.pastein { max-width: 1100px; }
+  .setcols.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px; align-items: start; }
+  .home.paste { max-width: 1100px; }
+  .home.paste .plist { columns: 2; column-gap: 36px; }
+  .home.paste .plist li { break-inside: avoid; }
+  /* Practice: controls in a column beside the staff */
+  .prac .ph-body { flex-direction: row; align-items: flex-start; gap: 16px; }
+  .prac .ph-main, .prac .ph-side { display: flex; flex-direction: column; gap: 14px; }
+  .prac .ph-main { flex: 1 1 0; min-width: 0; }
+  .prac .ph-side { flex: 0 0 280px; position: sticky; top: 0; }
+  .prac .twocol { grid-template-columns: 1fr; }
+  /* Full sheet: less height for the top part, so the bar grid shows above the piano */
+  .tr:not(.narrow) .tr-main { gap: 14px; padding-top: 8px; }
+  .tr:not(.narrow) .tr-right { width: 300px; }
+  .tr:not(.narrow) .tr-top { gap: 4px; padding-bottom: 2px; }
+  .tr:not(.narrow) .sections, .tr:not(.narrow) .sections .sc { height: 20px; }
+  .tr:not(.narrow) .wave { height: 48px; }
+  .tr:not(.narrow) .barnums { height: 12px; }
+  .tr:not(.narrow) .transport { gap: 4px 10px; }
+  .tr:not(.narrow) .transport .tgroup { flex: 0 0 auto; gap: 4px; }
+  .tr:not(.narrow) .transport .grow, .tr:not(.narrow) .transport .tgroup > span.small:first-child { display: none; }
+  .tr:not(.narrow) .transport .play { width: 48px; height: 48px; margin: 0; }
+  .tr:not(.narrow) .transport .btn { padding: 0 10px; }
+  .tr:not(.narrow) .transport .chip { min-width: 44px; padding: 0 6px; }
+  .tr:not(.narrow) .transport input[type=range] { width: 70px !important; }
+  .tr:not(.narrow) .pianobar { padding-top: 6px; padding-bottom: calc(6px + var(--safe-b)); }
+  .tr:not(.narrow) .piano, .tr:not(.narrow) .pk.w { height: 88px; }
+  .tr:not(.narrow) .pk.b { height: 54px; }
+}
+@media (min-width: 600px) and (max-width: 899px) and (orientation: portrait) {
+  /* a narrower name column leaves the chords more room */
+  .sblk .blabel { width: 92px; padding-left: 8px; font-size: 19px; }
+}
+/* short landscape: the bar grid comes before the typing box, so Chord and Band stay above the piano */
+@media (min-width: 900px) and (orientation: landscape) and (max-height: 900px) { .tr:not(.narrow) .typed { order: 1; } }
+@media (min-width: 900px) and (orientation: landscape) and (max-height: 780px) { .tr:not(.narrow) .gridtools { order: 1; } }
+@media (min-width: 600px) and (max-width: 899px) and (orientation: portrait) {
+  .sblk .blabel { padding: 4px 2px 4px 7px; font-size: 17px; }
+  .stg:not(.editing) .stg-foot .next { max-width: 250px; }
+  body:has(.stg) #toast { width: calc(100vw - 430px); max-width: none; }
+}
+@media (min-width: 900px) and (orientation: portrait) {
+  .live .ltools { padding-left: 24px; padding-right: 24px; }
+  .live .ltools .chip { min-width: 44px; padding: 0 10px; }
+  .tr:not(.narrow) .tr-right { width: 300px; }
+}

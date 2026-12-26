@@ -693,7 +693,7 @@ WS.viewTranscribe = function (v) {
     else if (e.key === ' ') { e.preventDefault(); togglePlay(); }
   }
   document.addEventListener('keydown', onKey);
-  var offResize = WS.on('resize', function () { T.staffA = -1; drawStaff(); drawWave(); });
+  var offResize = WS.on('resize', function () { narrow = !WS.isWide(); root.classList.toggle('narrow', narrow); T.staffA = -1; drawStaff(); drawWave(); });
   var offAudio = WS.on('audio', function () { if (!T.audioEl) loadAudio(); });
   WS.onLeave(function () {
     persistSoon.flush(); commitTypedQuiet(); WS.saveSheet(song.id, T.sheet);

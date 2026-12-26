@@ -136,7 +136,8 @@ WS.viewPractice = function (v) {
   var tstart = ib('tostart', 'Back to the start', function () { if (!P.el) { noAudio(); return; } P.toStart(); if (st.follow) V.setFollow(true); });
   var tback = ib('back10', 'Back 10 seconds', function () { if (!P.el) { noAudio(); return; } P.seekBy(-10); });
   var tfwd = ib('fwd10', 'Forward 10 seconds', function () { if (!P.el) { noAudio(); return; } P.seekBy(10); });
-  var body = h('div', { class: 'ph-body' }, waveWrap, sheetBox, hint, h('div', { class: 'twocol' }, speedCard, keyCard), optsRow);
+  // the two wrappers only take effect on wide screens (css/flow.css), where the controls sit beside the staff
+  var body = h('div', { class: 'ph-body' }, h('div', { class: 'ph-main' }, waveWrap, sheetBox, hint), h('div', { class: 'ph-side' }, h('div', { class: 'twocol' }, speedCard, keyCard), optsRow));
   var bottom = h('div', { class: 'pbar' }, h('div', { class: 'prow' }, tstart, tback, playBtn, tfwd, followBtn), h('div', { class: 'prow2' }, loopLbl, keysBtn));
   add(root, head, chipsEl, body, bottom);
   function drawFollow() {
@@ -527,7 +528,7 @@ WS.viewListen = function (v) {
       ms.setActionHandler('seekforward', function (d) { skip((d && d.seekOffset) || 10); });
     } catch (e) { /* ignore */ }
   }
-  lockNote.innerHTML = icon('lock') + '<span>Keeps playing with the screen locked. Songs stay on this phone for offline use.</span>';
+  lockNote.innerHTML = icon('lock') + '<span>Keeps playing with the screen locked. Songs stay on this device for offline use.</span>';
   lockNote.style.color = 'var(--mut)';
   var offAudio = WS.on('audio', function () { drawUp(); });
   WS.onLeave(function () {

@@ -115,6 +115,7 @@ views.sets = function (v) {
   items.forEach(function (it, i) { if (it.t === 'song') rows.push(statusOf(ctxRow(set, i), i, it)); });
   var ready = rows.filter(function (r) { return r.chart && r.loop && r.run; }).length;
 
+  if (set) page.classList.add('dash'); // two columns on wide screens
   add(page, h('div', { class: 'hbar' }, WS.pillEl(), h('button', { type: 'button', class: 'link', text: 'More', onclick: function () { moreSheet(set, pick.past); } })));
   add(page, h('header', { class: 'htitle' },
     h('div', null, h('h1', { text: !set ? 'Worship' : pick.past ? 'Last service' : WS.weekday(set) }),
@@ -154,7 +155,7 @@ views.sets = function (v) {
 var SONGQ = '', FILTER = 'All';
 var FILTERS = ['All', 'Official book', 'Checked', 'Web draft', 'No chart'];
 views.songs = function () {
-  var page = h('div', { class: 'home' });
+  var page = h('div', { class: 'home lib' });
   add(page, h('div', { class: 'hbar' }, WS.pillEl(), h('button', { type: 'button', class: 'link', text: 'New song', onclick: function () { WS.newSong(); } })),
     h('header', { class: 'htitle' }, h('div', null, h('h1', { text: 'Songs' }))));
   var q = h('input', { type: 'search', placeholder: 'Search songs', value: SONGQ, 'aria-label': 'Search songs' });

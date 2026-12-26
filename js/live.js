@@ -30,8 +30,8 @@ WS.viewLive = function (v) {
   var zl = h('button', { class: 'zone l', type: 'button', 'aria-label': 'Previous page or song', onclick: function () { turn(-1); } });
   var zr = h('button', { class: 'zone r', type: 'button', 'aria-label': 'Next page or song', onclick: function () { turn(1); } });
   stage.appendChild(zl); stage.appendChild(zr);
-  var hint = h('div', { class: 'pagehint' }); stage.appendChild(hint);
-  add(main, head, roadmap, stage, tools);
+  var hint = h('div', { class: 'pagehint' });
+  add(main, head, roadmap, stage, hint, tools);
   add(root, rail, main);
 
   function curItem() { return items[idx]; }

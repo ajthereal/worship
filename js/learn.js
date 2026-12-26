@@ -225,8 +225,9 @@ views.learn = function (v) {
   function mapStrip(arr, onPick, cur) {
     var el = h('div', { class: 'map', role: 'group', 'aria-label': 'Song map' });
     arr.entries.forEach(function (e, i) {
-      add(el, h('button', { type: 'button', class: 'chip-m k-' + e.block.kind + (i === cur ? ' cur' : ''), 'aria-pressed': i === cur ? 'true' : 'false', onclick: function () { onPick(i); }, 'aria-label': e.block.name + (e.up ? ', goes up to ' + C.item.to : '') },
-        h('span', { text: W.shortName(e.block.name) }), e.up ? h('span', { html: WS.ARROW }) : null));
+      var short = W.shortName(e.block.name);
+      add(el, h('button', { type: 'button', class: 'chip-m k-' + e.block.kind + (short.length > 6 ? ' long' : '') + (i === cur ? ' cur' : ''), 'aria-pressed': i === cur ? 'true' : 'false', onclick: function () { onPick(i); }, 'aria-label': e.block.name + (e.up ? ', goes up to ' + C.item.to : '') },
+        h('span', { class: 'nm', text: short }), e.up ? h('span', { html: WS.ARROW }) : null));
     });
     return el;
   }
@@ -927,6 +928,7 @@ views.learn = function (v) {
     var r = loopRange(), pr = window.innerWidth >= 700 ? 4 : 3;
     var bars = h('div', { class: 'loopbars', style: { gridTemplateColumns: 'repeat(' + pr + ', minmax(0, 1fr))' } });
     for (var i = b.from; i <= b.to; i++) add(bars, WS.barEl(rs[i], {}));
+    bars.style.setProperty('--rows', Math.ceil((b.to - b.from + 1) / pr)); // for the taller bars on iPad
     var marks = h('div', { class: 'ops' });
     if (ready()) {
       if (r.start == null) add(marks, btn('strong', 'Tap when this section starts', function () { markTime('start'); }));

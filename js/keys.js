@@ -97,10 +97,27 @@ WS.Midi = {
   }
 };
 
+/* ---- Keys opened without a song: pick one. This service's songs first, then the library. ---- */
+function songPicker(root) {
+  var set = WS.homeSet().set, seen = {}, list = h('div', { class: 'songlist' });
+  function row(sg, setId, idx) {
+    seen[sg.id] = 1;
+    add(list, h('button', { type: 'button', class: 'srow', onclick: function () { WS.replaceTop({ k: 'keys', id: sg.id, setId: setId, idx: idx }); } },
+      h('div', { class: 'm' }, h('div', { class: 't', text: sg.title })), h('div', { class: 'keyhead' }, h('span', { text: sg.key ? W.prettyChord(sg.key) : '–' }))));
+  }
+  if (set) WS.itemsOf(set).forEach(function (it, i) { var sg = it.t === 'song' && WS.songById(it.song); if (sg && !seen[sg.id]) row(sg, set.id, i); });
+  WS.live(WS.S.songs).slice().sort(function (a, b) { return a.title.localeCompare(b.title); }).concat(WS.songById(WS.demoId()))
+    .forEach(function (sg) { if (sg && !seen[sg.id]) row(sg); });
+  root.classList.add('pick-song');
+  add(root, h('div', { class: 'kh' }, ib('back', 'Back', WS.back), h('h1', { text: 'Keys' })), h('div', { class: 'scroll' }, list));
+  return root;
+}
+
 /* ---- Keys screen ---- */
 WS.viewKeys = function (v) {
   var song = WS.songById(v.id);
   var root = h('div', { class: 'keys' });
+  if (!v.id) return songPicker(root);
   if (!song) { add(root, h('p', { class: 'err', text: 'This song is gone.' }), h('button', { class: 'btn', text: 'Back', onclick: WS.back })); return root; }
   var sh0 = WS.getSheet(song.id);
   var semis = WS.lsGet('ws-pr-semis-' + song.id, 0);
@@ -113,13 +130,14 @@ WS.viewKeys = function (v) {
 
   var title = h('div', { class: 'grow' }, h('div', { style: { font: '600 16px var(--tight)' }, text: 'Keys · ' + song.title }), h('div', { class: 'small', id: 'ksub' }));
   var playBtn = h('button', { class: 'play', type: 'button', 'aria-label': 'Play', style: { width: '44px', height: '44px' }, onclick: function () { if (P.el) P.toggle(); else toast('There is no audio playing for this song. Open Practice to start it.'); } });
-  var head = h('div', { class: 'kh' }, ib('back', 'Back', WS.back), title, playBtn);
+  var head = h('div', { class: 'kh' }, ib('back', 'Back', WS.back), title);
   var says = h('div', { class: 'v' }), saysSub = h('div', { class: 'small' });
   var played = h('div', { class: 'v' }), playedSub = h('div', { class: 'small' });
   var chromaEl = h('div', { class: 'chroma' });
   var cols = [];
   for (var i = 0; i < 12; i++) { var b = h('b'); cols.push(b); chromaEl.appendChild(h('div', null, h('i', null, b), h('span', { text: W.noteName(i, flats) }))); }
   var stepper = h('div', { class: 'row', style: { gap: '4px' } }, ib('prev', 'Previous bar', function () { st.bar = Math.max(0, st.bar - 1); paintSays(); }), ib('next', 'Next bar', function () { st.bar = Math.min((sh ? sh.bars.length : 1) - 1, st.bar + 1); paintSays(); }));
+  add(head, stepper, playBtn);
   var read = h('div', { class: 'read' },
     h('div', { style: { width: '170px' } }, h('div', { class: 'lbl', text: 'Chart says' }), says, saysSub),
     h('div', { style: { width: '190px' } }, h('div', { class: 'lbl', html: icon('mic') + '<span id="lmode">You played</span>' }), played, playedSub), chromaEl);
@@ -175,7 +193,7 @@ WS.viewKeys = function (v) {
     if (st.mode === 'mic') { WS.Mic.stop(); st.mode = 'off'; micBtn.innerHTML = icon('mic') + '<span>Mic off</span>'; note.textContent = ''; show({}); return; }
     micBtn.innerHTML = icon('mic') + '<span>Starting…</span>';
     WS.Mic.start(function (r) { show(r); }, function (m) { st.mode = 'off'; micBtn.innerHTML = icon('mic') + '<span>Mic off</span>'; note.textContent = m; toast(m); }).then(function (ok) {
-      if (ok) { st.mode = 'mic'; micBtn.innerHTML = icon('mic') + '<span>Mic on</span>'; micBtn.className = 'btn acc'; note.textContent = P.playing() ? 'The mic also hears the recording. Use headphones or play quietly.' : 'Play your keyboard near the phone.'; }
+      if (ok) { st.mode = 'mic'; micBtn.innerHTML = icon('mic') + '<span>Mic on</span>'; micBtn.className = 'btn acc'; note.textContent = P.playing() ? 'The mic also hears the recording. Use headphones or play quietly.' : 'Play your keyboard near this device.'; }
       else micBtn.className = 'btn';
     });
   }
