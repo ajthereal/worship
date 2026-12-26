@@ -41,6 +41,10 @@ Put one mp3 or m4a per song in the Drive folder "Worship Audio". In a song, More
 
 If Drive is not an option, open the song and tap Choose the recording on this iPad (also under Audio file). It stays on that device only, so choose it again on any other one.
 
+## Add songs from a file
+
+Home, More, Add songs from a file (or From a file on the Songs screen). Pick the .worship file once on each device. It adds the charts and recordings and works without the Sheet or internet.
+
 ## Share with the team
 
 Home, More, Share with the team. The link opens a read-only page with the order, keys, BPM and the roadmap. No chords, no login. Share a new link after you change the set.

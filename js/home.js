@@ -46,6 +46,7 @@ function moreSheet(set, past) {
   var s, list = [];
   function item(label, fn) { list.push(h('button', { type: 'button', text: label, onclick: function () { s.close(); fn(); } })); }
   item('Paste a new list', paste);
+  item('Add songs from a file', WS.pickBundle);
   if (set) item('Edit this set (songs, order, keys, notes)', function () { go({ k: 'set', id: set.id }); });
   if (hasSong) item('Listen to the whole set', function () { go({ k: 'song', mode: 'listen', setId: set.id, idx: first }); });
   if (hasSong) item('Share with the team', function () { WS.openShare(set); });
@@ -156,7 +157,8 @@ var SONGQ = '', FILTER = 'All';
 var FILTERS = ['All', 'Official book', 'Checked', 'Web draft', 'No chart'];
 views.songs = function () {
   var page = h('div', { class: 'home lib' });
-  add(page, h('div', { class: 'hbar' }, WS.pillEl(), h('button', { type: 'button', class: 'link', text: 'New song', onclick: function () { WS.newSong(); } })),
+  add(page, h('div', { class: 'hbar' }, WS.pillEl(), h('div', { class: 'row' }, h('button', { type: 'button', class: 'link', text: 'From a file', onclick: function () { WS.pickBundle(); } }),
+    h('button', { type: 'button', class: 'link', text: 'New song', onclick: function () { WS.newSong(); } }))),
     h('header', { class: 'htitle' }, h('div', null, h('h1', { text: 'Songs' }))));
   var q = h('input', { type: 'search', placeholder: 'Search songs', value: SONGQ, 'aria-label': 'Search songs' });
   var chips = h('div', { class: 'filters', role: 'group', 'aria-label': 'Filter' });

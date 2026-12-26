@@ -1,12 +1,12 @@
 /* Worship service worker. Bump V when any app file changes, and the ?v= numbers in index.html (they must match). */
-const V = '12';
+const V = '12.1';
 const CACHE = 'worship-' + V;
 const FONTS = 'worship-fonts';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest',
   'core.js?v=' + V, 'css/app.css?v=' + V, 'css/flow.css?v=' + V, 'css/guide.css?v=' + V,
   'js/ui.js?v=' + V, 'js/demo.js?v=' + V, 'js/store.js?v=' + V, 'js/synth.js?v=' + V, 'js/edit.js?v=' + V, 'js/notation.js?v=' + V,
-  'js/audio.js?v=' + V, 'js/follow.js?v=' + V, 'js/app.js?v=' + V, 'js/sets.js?v=' + V, 'js/live.js?v=' + V, 'js/piano.js?v=' + V, 'js/transcribe.js?v=' + V,
+  'js/audio.js?v=' + V, 'js/bundle.js?v=' + V, 'js/follow.js?v=' + V, 'js/app.js?v=' + V, 'js/sets.js?v=' + V, 'js/live.js?v=' + V, 'js/piano.js?v=' + V, 'js/transcribe.js?v=' + V,
   'js/practice.js?v=' + V, 'js/keys.js?v=' + V, 'js/player.js?v=' + V, 'js/chart.js?v=' + V, 'js/home.js?v=' + V, 'js/learn.js?v=' + V, 'js/stage.js?v=' + V, 'js/guide.js?v=' + V, 'js/pitch-worker.js', 'js/keyshift-worker.js',
   'vendor/fonts/fira-sans-latin-400-normal.woff2', 'vendor/fonts/fira-sans-latin-600-normal.woff2', 'vendor/fonts/fira-sans-latin-600-italic.woff2',
   'vendor/fonts/fira-sans-latin-700-normal.woff2', 'vendor/fonts/fira-sans-latin-800-normal.woff2', 'vendor/fonts/roboto-slab-latin-700-normal.woff2',

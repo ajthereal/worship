@@ -709,6 +709,27 @@ function synth(sr, seconds, bpm, chords) {
   await t('walk and bass notes in cues move with the key', () => {
     eq([C.guideCue('walk B – C', 'E', 1, false), C.guideCue('bass B – A – G♯', 'E', 0, true), C.guideCue('Band Drops', 'E', 2, false)], ['walk C – D♭', 'bass V – IV – III', 'Band Drops']);
   });
+  await t('songs from a file', () => {
+    const bundle = (head, audio = 0, cut = 0, magic = 'WSB1') => {
+      const j = Buffer.from(typeof head === 'string' ? head : JSON.stringify(head)), n = Buffer.alloc(4); n.writeUInt32LE(j.length);
+      const b = Buffer.concat([Buffer.from(magic), n, j, Buffer.alloc(audio, 7)]);
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.length - cut);
+    };
+    const song = (o) => Object.assign({ id: 'a', title: 'A', sheet: { bars: [{}] } }, o);
+    const au = (off, len) => ({ name: 'a.m4a', mime: 'audio/mp4', off, len });
+    const ok = { v: 1, songs: [song({ audio: au(0, 4) }), song({ id: 'b', audio: au(4, 6) }), song({ id: 'c' })] };
+    const got = C.parseBundle(bundle(ok, 10));
+    eq([got.header.songs.length, got.audioStart], [3, 8 + Buffer.byteLength(JSON.stringify(ok))]);
+    const err = (b) => { try { C.parseBundle(b); return ''; } catch (e) { return e.message; } };
+    const bad = 'This file is damaged or did not download completely.';
+    eq([err(bundle(ok, 10, 0, 'PK34')), err(new ArrayBuffer(3))], ['This is not a Worship file.', 'This is not a Worship file.']);
+    eq([err(bundle(ok, 10, 1)), err(bundle(ok, 11)), err(bundle(ok, 10, 40)), err(bundle('{oops', 0)), err(bundle({ v: 1, songs: [] })), err(bundle({ v: 1, songs: [song({ sheet: { bars: [] } })] }))], [bad, bad, bad, bad, bad, bad]);
+    eq(err(bundle({ v: 2, songs: [] })), 'This file was made for a newer version of the app.');
+  });
+  await t('a chart from a file wins over an older one in the Sheet', () => {
+    const loc = { u: '2026-12-27T01:00:00Z', b: '', imp: '2026-12-27T01:00:00Z' };
+    eq([C.sheetSyncAction(loc, '2026-12-26T00:00:00Z'), C.sheetSyncAction(loc, '2026-12-27T02:00:00Z'), C.sheetSyncAction({ u: loc.u, b: '' }, '2026-12-26T00:00:00Z')], ['skip', 'conflict', 'conflict']);
+  });
   await t('key plan on a set item', () => {
     const it = { t: 'song', key: 'E', to: 'F' };
     C.guideEdit(it, { add: { s: 1, p: 2, k: 5 } }, 'E'); eq([it.key, it.to, it.mods, it.key0], ['E', 'F', [{ s: 1, p: 2, k: 'F' }], undefined]);

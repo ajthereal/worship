@@ -23,6 +23,7 @@ Plain scripts loaded by `index.html` in this order, all with `?v=N`. No build st
 - `js/edit.js`: pure editing operations on a lead sheet (cells, chords, band, bars, undo history).
 - `js/notation.js`: VexFlow staves plus our own SVG layer for chord symbols, marks, voltas, dynamics. Also the chord grid fallback.
 - `js/audio.js`: Drive list and download into IndexedDB, peaks, analysis, pitch-shifted copies.
+- `js/bundle.js`: Add songs from a file (Home, More and Songs). `WS.importBundle(file, onProgress)`, `WS.pickBundle()`.
 - `js/pitch-worker.js`: streaming phase vocoder in a Web Worker.
 - `js/app.js`: router, song menu, audio sheet, help, connect, settings, new song.
 - `js/sets.js`: All sets, WhatsApp paste, set view, share link, share view, song mode dispatcher.
@@ -98,6 +99,10 @@ Keys of a service live on the set item: `key` (start key), `mods` `[{s: section 
 ## Recordings from the device
 
 `song.audio` is `dev:<songId>` for a file picked on the device (`A.addLocal`, stored like a finished download). It is never requested from Drive; another device is told to choose the file too. A copy in service keys is in the IndexedDB `shift` store under `<audio id>:k<schedule code>`, one shifted copy per song.
+
+## Songs from a file (.worship)
+
+For when the Sheet or Drive cannot take new data. Bytes: `WSB1`, uint32 little-endian header length, UTF-8 JSON header, then the recordings back to back. Header `{v:1, name, songs:[{id, title, artist, key, bpm, time, ready, sheet, audio?:{name, mime, off, len}}]}`, `off` counted from the first byte after the header. `parseBundle` in `core.js`. A song is matched by id, else by title. `ready` marks it done in every set dated today or later. The recording is stored as a device recording (`dev:<songId>`). Everything is local first and syncs later like any edit. A sheet added this way carries `imp` (local only) and wins over any older version in the Sheet. Never commit such a file.
 
 ## Lead sheet
 

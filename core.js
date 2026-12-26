@@ -1630,6 +1630,8 @@ function sheetSyncAction(loc, ru, handled) {
   if (!loc) return 'adopt';
   if (tsCmp(ru, loc.b || '') <= 0) return 'skip';
   if ((loc.w || []).some(function (x) { return tsCmp(x, ru) === 0; })) return 'skip';
+  // a chart added from a file replaces whatever the Sheet held before the file was added
+  if (loc.imp && tsCmp(ru, loc.imp) <= 0) return 'skip';
   var dirty = !loc.b || tsCmp(loc.u, loc.b) > 0;
   if (!dirty) return 'adopt';
   if (handled && handled === ru) return 'skip';
@@ -1666,6 +1668,30 @@ function mergeSheetRows(local, remote) {
   var out = [];
   order.forEach(function (id) { map[id].parts.slice().sort(function (a, b) { return Number(a.part) - Number(b.part); }).forEach(function (r) { out.push(normRow(r, SHEET_COLS)); }); });
   return out;
+}
+
+/* ---------- songs from a file (.worship) ---------- */
+// 'WSB1', uint32 little-endian header length, JSON header, then the recordings back to back.
+function parseBundle(buf) {
+  var u = new Uint8Array(buf), damaged = 'This file is damaged or did not download completely.';
+  function fail(m) { throw new Error(m); }
+  if (u.length < 8 || String.fromCharCode(u[0], u[1], u[2], u[3]) !== 'WSB1') fail('This is not a Worship file.');
+  var n = new DataView(buf).getUint32(4, true), start = 8 + n, header = null;
+  if (start > u.length) fail(damaged);
+  try { header = JSON.parse(new TextDecoder().decode(u.subarray(8, start))); } catch (e) { fail(damaged); }
+  if (header && header.v > 1) fail('This file was made for a newer version of the app.');
+  if (!header || header.v !== 1 || !Array.isArray(header.songs) || !header.songs.length) fail(damaged);
+  var end = 0;
+  header.songs.forEach(function (s) {
+    if (!s || !s.id || typeof s.id !== 'string' || !s.title || typeof s.title !== 'string') fail(damaged);
+    if (!s.sheet || !Array.isArray(s.sheet.bars) || !s.sheet.bars.length) fail(damaged);
+    var a = s.audio;
+    if (!a) return;
+    if (!(a.off >= 0 && a.len > 0 && a.off === Math.floor(a.off) && a.len === Math.floor(a.len) && a.name)) fail(damaged);
+    end = Math.max(end, a.off + a.len);
+  });
+  if (end !== u.length - start) fail(damaged);
+  return { header: header, audioStart: start };
 }
 
 /* ---------- chart model for Learn and Stage: blocks, song map, lift ---------- */
@@ -2281,7 +2307,7 @@ var api = {
   markPatch: markPatch, renameMarks: renameMarks, videoScale: videoScale,
   prettyChord: prettyChord, blocks: blocks, sectionKind: sectionKind, shortName: shortName, defaultMap: defaultMap, songMap: songMap, arrange: arrange, mapOp: mapOp,
   editBlock: editBlock, barOps: barOps, newMark: newMark, hasChords: hasChords, addSection: addSection, renameSection: renameSection, removeSection: removeSection,
-  guideOf: guideOf, guideTime: guideTime, guideSections: guideSections, guideSchedule: guideSchedule, guideNote: guideNote, guideChordParts: guideChordParts, guideCue: guideCue, guideKeyName: guideKeyName, guidePlan: guidePlan, guideEdit: guideEdit,
+  guideOf: guideOf, guideTime: guideTime, guideSections: guideSections, guideSchedule: guideSchedule, guideNote: guideNote, guideChordParts: guideChordParts, guideCue: guideCue, guideKeyName: guideKeyName, guidePlan: guidePlan, guideEdit: guideEdit, parseBundle: parseBundle,
   padsFor: padsFor, variantsOf: variantsOf, unitSec: unitSec, quantizeTap: quantizeTap, tapPut: tapPut, blockTaps: blockTaps, commitTaps: commitTaps,
   hitsToEvents: hitsToEvents, hasHits: hasHits, SRC_LABEL: SRC_LABEL, sourceOf: sourceOf, nextAction: nextAction, keyboardTranspose: keyboardTranspose, snapRate: snapRate,
   SHARP: SHARP, FLAT: FLAT, SONG_COLS: SONG_COLS, SET_COLS: SET_COLS,

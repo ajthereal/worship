@@ -350,10 +350,12 @@ function getSheet(songId) {
 }
 // True when the song has a chart that cannot be shown yet because the Sheet has not been read on this device.
 function sheetPending(songId) { var s = songById(songId); return !!(!S.sheets[songId] && s && S.conn && !S.meta.loaded.wsheets); }
-function saveSheet(songId, sheet) {
+function saveSheet(songId, sheet, o) {
   if (songId === WDemoId()) { demoSheetObj = sheet; return; }
   var e = S.sheets[songId];
-  S.sheets[songId] = { u: W.nowISO(), b: e ? e.b : '', j: sheet, w: e && e.w ? e.w : [] };
+  var now = W.nowISO(), imp = o && o.imported ? now : e && e.imp;
+  S.sheets[songId] = { u: now, b: e ? e.b : '', j: sheet, w: e && e.w ? e.w : [] };
+  if (imp) S.sheets[songId].imp = imp;
   touch('wsheets');
 }
 function hasSheet(songId) { return songId === WDemoId() || !!S.sheets[songId] || (function () { var s = songById(songId); return !!(s && s.chart && s.chart.trim()); })(); }
