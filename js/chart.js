@@ -28,9 +28,20 @@ WS.songCtx = function (songId, setId, idx) {
     bpm: (song && Number(song.bpm)) || (sh && sh.tempo) || 0
   };
 };
-// the chart counts as confirmed for this service, or was confirmed earlier
-WS.chartDone = function (c) { return c.chords && !!((c.item && c.item.st && c.item.st.chart) || c.marks._ok || c.src === 'checked'); };
-WS.srcText = function (c) { return !c.chords ? 'Needs chords' : (W.SRC_LABEL[c.src] || 'Your chart'); };
+// the chart counts as confirmed for this service, or was confirmed earlier. One made from a recording needs AJ's own yes.
+WS.chartDone = function (c) { return c.chords && !!(c.src === 'rec' ? c.marks._ok : (c.item && c.item.st && c.item.st.chart) || c.marks._ok || c.src === 'checked'); };
+WS.srcText = function (c) { return !c.chords ? 'Needs chords' : c.src === 'rec' && c.marks._ok ? W.SRC_LABEL.checked : (W.SRC_LABEL[c.src] || 'Your chart'); };
+
+WS.markChecked = function (songId, setId, idx) {
+  var c = WS.songCtx(songId, setId, idx);
+  if (c.item) WS.updateItem(setId, c.idx, songId, function (it) { it.st = Object.assign({}, it.st, { chart: true }); });
+  WS.setMarks(songId, { _ok: true, _src: c.src === 'book' ? 'book' : 'checked' });
+};
+WS.markUnchecked = function (songId, setId, idx) {
+  var c = WS.songCtx(songId, setId, idx);
+  if (c.item && c.item.st) WS.updateItem(setId, c.idx, songId, function (it) { var st = Object.assign({}, it.st); delete st.chart; it.st = st; });
+  WS.setMarks(songId, { _ok: undefined, _src: c.src === 'book' || c.src === 'web' ? c.src : 'rec' });
+};
 
 // Change the item of a set. Unknown keys on the item stay as they are.
 WS.updateItem = function (setId, idx, songId, fn) {
@@ -54,6 +65,34 @@ WS.numBtn = function (cls, redraw) {
   var on = WS.chordView() === 'num';
   return h('button', { type: 'button', class: cls + (on ? ' on' : ''), text: 'I IV V', 'aria-label': 'Roman numerals', 'aria-pressed': on ? 'true' : 'false',
     onclick: function () { WS.setChordView(on ? 'name' : 'num'); redraw(); } });
+};
+
+/* ---------- number pads ---------- */
+// one chord pad: tap picks it, hold 500 ms opens the other forms
+WS.padButton = function (p, on, tapFn, holdFn) {
+  var t = null, held = false;
+  var el = h('button', { type: 'button', class: 'pad' + (on ? ' on' : '') }, h('span', { class: 'n', text: p.label }), h('span', { class: 'c', text: p.name }));
+  el.addEventListener('pointerdown', function () { held = false; clearTimeout(t); t = setTimeout(function () { held = true; holdFn(p); }, 500); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { el.addEventListener(n, function () { clearTimeout(t); }); });
+  el.addEventListener('click', function () { if (!held) tapFn(p); });
+  el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  return el;
+};
+// 7, 9, sus, another bass. o: {flats, label(sym), pick(sym or null)}
+WS.variantSheet = function (sym, o) {
+  var s, label = o.label || W.prettyChord;
+  function pick(x) { s.close(); o.pick(x); }
+  function chip(text, x) { return h('button', { type: 'button', class: 'chip', text: text, onclick: function () { pick(x); } }); }
+  function wide(text, fn) { return h('button', { type: 'button', class: 'btn grow', text: text, onclick: fn }); }
+  var c = W.chordRoot(sym);
+  var bass = c ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (pc) {
+    var name = W.bassName(c.rootName, c.qual, pc, o.flats), x = c.rootName + c.qual + '/' + name;
+    return chip('/' + (o.label ? label(x).split('/').pop() : W.prettyChord(name)), x);
+  }) : [];
+  s = WS.sheet([h('h3', { text: label(sym) }),
+    h('div', { class: 'chipgrid' }, W.variantsOf(sym).map(function (x) { return chip(label(x), x); })),
+    h('div', { class: 'small', text: 'Another bass note' }), h('div', { class: 'chipgrid' }, bass),
+    h('div', { class: 'row' }, wide('N.C.', function () { pick('N.C.'); }), wide('No chord here', function () { pick(null); }), wide('Cancel', function () { s.close(); }))]);
 };
 
 /* ---------- chords in a bar ---------- */

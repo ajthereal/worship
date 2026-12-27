@@ -3,9 +3,9 @@
    All maths (sections as played, chord names, key plan) is in core.js; chords and rhythm come from sheet.bars. */
 (function () {
 'use strict';
-var WS = window.WS, W = window.WCore;
+var WS = window.WS, W = window.WCore, E = window.WEdit;
 var h = WS.h, add = WS.add, ib = WS.ib, toast = WS.toast, sheet = WS.sheet, views = WS.views;
-var A = WS.Audio;
+var A = WS.Audio, Synth = WS.Synth;
 
 var MYKEYS = {};   // songId -> practise in the service keys (true) or with the recording as it is
 var warned = {};
@@ -35,7 +35,9 @@ var TEMPLATE =
   '<div class="gd-seg" role="group" aria-label="Chart size"><button type="button" class="gd-sm" aria-label="Smaller chart">A</button><button type="button" class="gd-bg" aria-label="Bigger chart">A</button></div>' +
   '<button type="button" class="gd-ic gd-thm" aria-label="Dark or light">' + svg(ICON.moon) + '</button></div>' +
   '<div class="gd-nav" role="navigation" aria-label="Song map"><ol class="gd-map"></ol><button type="button" class="gd-kb">Change key</button></div>' +
+  '<div class="gd-line" hidden><span>Not checked yet. Play it and listen. Tap Edit to fix a chord.</span><button type="button" class="gd-tx gd-ok">Chords are right</button></div>' +
   '<div class="gd-scr" tabindex="-1"><div class="gd-ch"></div></div>' +
+  '<div class="gd-ep" role="region" aria-label="Edit chords" hidden></div>' +
   '<div class="gd-foot"><div class="gd-msg" role="status" hidden></div>' +
   '<div class="gd-pf"><div class="gd-trk" aria-hidden="true"></div><div class="gd-r">' +
   '<button type="button" class="gd-ic gd-pb" aria-label="Back one bar">' + svg(ICON.prev) + '</button>' +
@@ -73,6 +75,7 @@ WS.guideView = function (v, mode) {
   var cx = document.createElement('canvas').getContext('2d');
   root.querySelector('.gd-head').insertBefore(ib('back', 'Back', WS.back, 'gd-back'), q('key'));
   if (mode === 'stage') { q('pf').hidden = true; q('sf').hidden = false; }
+  var editing = false, sel = null, hist = [], barEnd = null, edBtn = null;
   root.setAttribute('data-t', WS.lsGet('ws-gd-theme-' + mode, mode === 'stage' ? 'dark' : WS.baseTheme()));
 
   /* ---------- data ---------- */
@@ -134,7 +137,7 @@ WS.guideView = function (v, mode) {
       html += '</section>';
     });
     box.innerHTML = html + '<div class="gd-mk" hidden></div>';
-    occ = -1; hi();
+    occ = -1; hi(); panel();
   }
   // one line of the chart as SVG: chords, staff, rhythm, bar lines, cues
   function line(L, width, fs, sh, sk, one) {
@@ -324,7 +327,7 @@ WS.guideView = function (v, mode) {
   // put the right sound behind the play button: the recording, or a copy of it in the service keys
   function load() {
     var me = ++tok, on = !au.paused, sc = sched(), plain = sc.length === 1 && !sc[0][1];
-    ready = false; reloadLater = false; q('play').disabled = true; au.pause(); say('');
+    ready = false; reloadLater = false; barEnd = null; q('play').disabled = true; au.pause(); say(''); barBtn();
     var key = mode === 'practice' && !plain && C.song.audio ? A.keyCopyKey(C.song.audio, sc) : '';
     if (job && jobKey !== key) cancelJob();
     loaded = JSON.stringify([C.song.audio, sc]);
@@ -349,7 +352,7 @@ WS.guideView = function (v, mode) {
           au.src = u; au.load();
         }).then(function () {
           if (me !== tok || dead) return;
-          rate(); ready = true; q('play').disabled = false; say('');
+          rate(); ready = true; q('play').disabled = false; say(''); barBtn();
           if (on) au.play().catch(function (e) { say('The browser blocked playback: ' + e.message); });
           tick(true);
         });
@@ -363,7 +366,7 @@ WS.guideView = function (v, mode) {
   }
   function rate() { au.preservesPitch = au.webkitPreservesPitch = true; au.defaultPlaybackRate = au.playbackRate = speed; }
   function tOf(b) { return W.guideTime(D, b); }
-  function seek(t) { t = Math.max(0, Math.min(D.end, t)); want = t; if (ready) au.currentTime = t; quiet = 0; tick(true); }
+  function seek(t) { t = Math.max(0, Math.min(D.end, t)); if (barEnd && (t < barEnd.a - .05 || t > barEnd.z)) barEnd = null; want = t; if (ready) au.currentTime = t; quiet = 0; tick(true); }
   function secT(k) { return [k ? S[k].at : 0, S[k + 1] ? S[k + 1].at : D.end]; }
   function where(t) {
     var b = (t - D.P0) / D.B, lo = 0, top = D.seq.length - 1;
@@ -397,10 +400,18 @@ WS.guideView = function (v, mode) {
     var bt = Math.max(1, Math.min(Math.ceil(g.n), Math.floor(b - at[3] + .001) + 1)); q('n2').textContent = fmt(t) + ', beat ' + bt + ' of ' + g.n;
     q('pos').style.left = Math.max(0, Math.min(100, (b - D.seq[0][3]) / (D.endb - D.seq[0][3]) * 100)) + '%';
   }
-  function raf() { if (dead) return; if (!au.paused) tick(); rafId = requestAnimationFrame(raf); }
-  function playIcon() { root.querySelector('.gd-pi').setAttribute('d', au.paused ? ICON.play : ICON.pause); q('play').setAttribute('aria-label', au.paused ? 'Play' : 'Pause'); }
+  function raf() {
+    if (dead) return;
+    if (!au.paused) {
+      // "Play bar" stops at the end of the bar and goes back to its start
+      if (barEnd && au.currentTime >= barEnd.z - .02) { var a = barEnd.a; barEnd = null; au.pause(); seek(a + .001); }
+      else tick();
+    }
+    rafId = requestAnimationFrame(raf);
+  }
+  function playIcon() { root.querySelector('.gd-pi').setAttribute('d', au.paused ? ICON.play : ICON.pause); q('play').setAttribute('aria-label', au.paused ? 'Play' : 'Pause'); barBtn(); }
   au.onplay = playIcon;
-  au.onpause = function () { playIcon(); if (reloadLater && !dead) { want = au.currentTime; load(); } };
+  au.onpause = function () { barEnd = null; playIcon(); if (reloadLater && !dead) { want = au.currentTime; load(); } };
   au.onended = function () { playIcon(); seek(0); };
   function jump(d) { var n = Math.max(0, Math.min(D.seq.length - 1, where(now())[0] + d)); if (loop && secOf(n) !== cur) return; seek(tOf(D.seq[n][3]) + .005); }
 
@@ -448,6 +459,228 @@ WS.guideView = function (v, mode) {
     if (mode === 'practice') tick(true); else toSec(cur, 'auto');
   }
 
+  /* ---------- fixing chords and bars (Practice only) ---------- */
+  function checked() { return !!C.marks._ok || C.src === 'checked'; }
+  function statusLine() {
+    q('line').hidden = mode !== 'practice' || checked();
+    q('line').firstChild.textContent = editing ? 'Not checked yet. Play it and listen.' : 'Not checked yet. Play it and listen. Tap Edit to fix a chord.';
+  }
+  function chartRight() {
+    WS.markChecked(C.songId, C.set ? C.set.id : null, C.set ? C.idx : undefined);
+    refresh(); statusLine(); panel(); toast('Marked as checked.');
+  }
+  function notChecked() {
+    WS.markUnchecked(C.songId, C.set ? C.set.id : null, C.set ? C.idx : undefined);
+    refresh(); statusLine(); panel(); toast('Marked as not checked.');
+  }
+  function refresh() { var f = read(); if (f && f.model) { C = f; D = C.model; plan = planNow(); sig = signature(); } return !!(f && f.model); }
+  function setEditing(on) {
+    editing = mode === 'practice' && on; v.edit = editing;
+    root.classList.toggle('ed', editing);
+    if (edBtn) { edBtn.setAttribute('aria-pressed', editing ? 'true' : 'false'); edBtn.innerHTML = WS.icon(editing ? 'check' : 'edit') + '<span>' + (editing ? 'Done' : 'Edit') + '</span>'; }
+    if (!editing) { sel = null; barEnd = null; }
+    else if (loop) q('lp').click(); // the loop button is out of sight on a phone while editing
+    panel();
+  }
+  // the selected bar as it is now, or null when it is gone
+  function info() {
+    if (!sel) return null;
+    var k = S.findIndex(function (s) { return s.src === sel.src && sel.p >= s.p0 && sel.p < s.p0 + s.cnt; });
+    if (k < 0) k = S.findIndex(function (s) { return s.src === sel.src; });
+    var flat = k < 0 ? [] : [].concat.apply([], S[k].lines);
+    if (flat.indexOf(sel.i) < 0) { sel = null; return null; }
+    var rb = W.resolveBars(C.sheet)[sel.i], places = W.guidePlaces(rb.units, rb.mbu, rb.bar.ch);
+    var here = places.filter(function (x) { return x.at <= sel.at; }).pop() || places[0];
+    sel.at = here.at;
+    return { k: k, s: S[k], i: sel.i, n: flat.indexOf(sel.i) + 1, rb: rb, places: places, sym: here.sym, sh: S[k].sh };
+  }
+  function barRect(k, i) { return root.querySelector('.gd-sec[data-k="' + k + '"] .bb[data-b="' + i + '"]'); }
+  // where bar i of section k starts in the recording, this time through
+  function occurrence(k, i) {
+    var end = S[k + 1] ? S[k + 1].i : D.seq.length, list = D.seq.slice(S[k].i, end).filter(function (z) { return z[0] === i; }), c = D.seq[Math.max(0, occ)];
+    return list.filter(function (z) { return k === cur && z[1] === c[1]; })[0] || list[0];
+  }
+  function reveal() {
+    var x = info(), r = x && barRect(x.k, x.i);
+    if (!r) return;
+    var vr = scr.getBoundingClientRect(), b = r.getBoundingClientRect();
+    if (b.top < vr.top || b.bottom > vr.bottom) scr.scrollTop += b.top - vr.top - Math.max(4, (vr.height - b.height) / 3);
+  }
+  function select(k, i, x) {
+    au.pause();
+    var rb = W.resolveBars(C.sheet)[i], ch = rb.bar.ch || [], g = G[k + ':' + i];
+    var before = sel && sel.i === i ? sel.before : E.clone(ch);
+    var left = function (p) { return g.px(p.at / rb.mbu) <= x + 8; }, places = W.guidePlaces(rb.units, rb.mbu, ch);
+    var at = places.filter(function (p) { return p.sym && left(p); }).pop() || places.filter(left).pop() || places[0];
+    sel = { src: S[k].src, p: S[k].p0, i: i, at: at.at, before: before };
+    var y = scr.scrollTop;
+    if (loop) { cur = k; hi(); }
+    seek(tOf(occurrence(k, i)[3]) + .005);
+    scr.scrollTop = y; panel(); reveal();
+  }
+  function playBar() {
+    var x = info(); if (!x || !ready) return;
+    if (barEnd && !au.paused) { au.pause(); return; }
+    var o = occurrence(x.k, x.i), a = tOf(o[3]), z = tOf(o[3] + D.bars[x.i].n);
+    if (loop) { cur = x.k; hi(); }
+    var y = scr.scrollTop; barEnd = null; seek(a + .001); scr.scrollTop = y; reveal();
+    barEnd = { a: a, z: z }; quiet = Date.now() + 3000;
+    au.play().then(function () { say(''); barBtn(); }).catch(function (e) { barEnd = null; say('The browser blocked playback: ' + e.message); });
+  }
+  function barBtn() {
+    var b = root.querySelector('.gd-pbar'); if (!b) return;
+    b.disabled = !ready; b.textContent = barEnd && !au.paused ? 'Stop' : 'Play bar';
+  }
+  // change the sheet: kept for undo, saved at once, drawn again in place
+  function edit(fn, marks) {
+    if (!refresh()) return false;
+    var before = JSON.stringify(C.sheet), sh = E.clone(C.sheet), was = sel && E.clone(sel);
+    if (fn(sh) === false) return false;
+    var after = JSON.stringify(sh);
+    if (after === before) return false;
+    var back2 = null;
+    if (marks) { back2 = {}; Object.keys(marks).forEach(function (k) { back2[k] = C.marks[k]; }); }
+    hist.push({ before: before, after: after, marks: back2, sel: was });
+    if (hist.length > 60) hist.shift();
+    WS.saveSheet(C.songId, sh);
+    if (marks) WS.setMarks(C.songId, marks);
+    redraw();
+    return true;
+  }
+  function undo() {
+    if (!refresh()) return;
+    var u = hist[hist.length - 1];
+    if (!u) { toast('Nothing to undo.'); return; }
+    if (JSON.stringify(C.sheet) !== u.after) { hist = []; toast('The chart changed on another device, so undo is cleared.'); redraw(); return; }
+    hist.pop();
+    WS.saveSheet(C.songId, JSON.parse(u.before));
+    if (u.marks) WS.setMarks(C.songId, u.marks);
+    sel = u.sel; redraw(); reveal();
+  }
+  // same scroll place, same selection, and the sound only made again when its key changes moved
+  function redraw() {
+    var y = scr.scrollTop;
+    if (!refresh()) { WS.render(true); return; }
+    build(); map(); draw(); tick(true); scr.scrollTop = y;
+    if (JSON.stringify([C.song.audio, sched()]) !== loaded) {
+      if (!au.paused) { reloadLater = true; say('The bars changed. Pause to update the sound.'); }
+      else { if (ready) want = au.currentTime; load(); }
+    }
+  }
+
+  function letters(sym, x) { return W.guideChordParts(sym, D.bars[x.i].key, x.sh, false, { triangle: WS.lsGet('ws-tri', true) !== false }).join(''); }
+  // a chord as tapped on screen (or null), put at the selected beat
+  function putChord(shown) {
+    var x = info(); if (!x) return;
+    if (shown) { Synth.unlock(); if (au.paused) Synth.chord(Synth.chordMidis(shown, 48)); }
+    var key = x.rb.key, at = sel.at;
+    edit(function (sh) { W.barOps.setChord(sh.bars, x.i, at, shown ? W.guideStored(shown, x.sh, key) : null); });
+  }
+  function moveChord(dir) {
+    var x = info(); if (!x) return;
+    if (!x.sym) { toast('There is no chord on this beat.'); return; }
+    var step = Math.max(1, x.rb.sub / 8) * dir, at = sel.at, to = W.guideMove(x.rb.bar.ch, at, step, x.rb.units);
+    if (to == null) { toast(at + step < 0 || at + step >= x.rb.units ? 'It cannot leave the bar.' : 'There is another chord there.'); return; }
+    edit(function (sh) {
+      W.barOps.setChord(sh.bars, x.i, at, null); W.barOps.setChord(sh.bars, x.i, to, x.sym);
+      sel.at = to;
+    });
+  }
+  function changeBar(op) {
+    var x = info(); if (!x) return;
+    var sec = W.guideSecAt(C.sheet, x.i);
+    if (op === 'remove' && sec.from === sec.to) { toast('A section needs at least one bar.'); return; }
+    var done = edit(function (sh) {
+      if (!W.guideBar(sh, op, x.i)) return false;
+      var i = op === 'remove' ? Math.min(x.i, sec.to - 1) : x.i + 1;
+      sel = { src: sel.src, p: sel.p, i: i, at: 0, before: E.clone(sh.bars[i].ch || []) };
+    });
+    if (done) { reveal(); toast('Everything after this bar moves by one bar in the recording. Undo if that is wrong.', 6000); }
+  }
+  function sectionSheet() {
+    var x = info(); if (!x) return;
+    var src = x.s.src, sec = C.sheet.guide.secs[src], was = cap(sec.n || ''), cueWas = String(sec.cue || '').replace(/ {3}/g, ' · ');
+    var name = h('input', { type: 'text', value: was, 'aria-label': 'Section name' });
+    var cue = h('input', { type: 'text', value: cueWas, 'aria-label': 'Cue' });
+    var s = sheet([h('h3', { text: 'Section' }), h('label', { class: 'fld' }, h('small', { text: 'Name' }), name), h('label', { class: 'fld' }, h('small', { text: 'Cue for the band' }), cue),
+      h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn grow', text: 'Cancel', onclick: function () { s.close(); } }),
+        h('button', { type: 'button', class: 'btn pri grow', text: 'Save', onclick: function () {
+          var nn = name.value.trim(), nc = cue.value.trim();
+          if (!nn) { toast('Type a name first.'); return; }
+          if (!refresh()) return;
+          var from = W.guideSecAt(C.sheet, x.i).from, label = C.sheet.bars[from].label, patch = null;
+          if (nn !== was && label) patch = W.renameMarks(C.marks, label, nn);
+          s.close();
+          edit(function (sh) {
+            var t = sh.guide.secs[src];
+            if (nn !== was) {
+              t.n = t.n && t.n === t.n.toUpperCase() ? nn.toUpperCase() : nn;
+              if (sh.bars[from].label) sh.bars[from].label = nn;
+            }
+            if (nc !== cueWas) t.cue = nc.replace(/ · /g, '   ');
+          }, patch);
+        } }))]);
+  }
+
+  function btn(cls, text, fn, attrs) { return h('button', Object.assign({ type: 'button', class: cls, text: text, onclick: fn }, attrs || {})); }
+  function panel() {
+    var el = q('ep');
+    el.hidden = !editing; statusLine();
+    qa('.bb.sel').forEach(function (e) { e.classList.remove('sel'); });
+    if (!editing) { WS.clear(el); return; }
+    var x = info(), opsAt = el.querySelector('.gd-eops'), left = opsAt ? opsAt.scrollLeft : 0;
+    WS.clear(el);
+    var ok = checked() ? null : btn('gd-tx gd-okm', 'Chords are right', chartRight);
+    if (!x) {
+      add(el, h('div', { class: 'gd-eh' }, h('span', { class: 'gd-hint', text: 'Tap a bar to change its chords.' }), ok, btn('gd-tx gd-undo', 'Undo', undo)));
+      return;
+    }
+    var r = barRect(x.k, x.i); if (r) r.classList.add('sel');
+    var key = x.rb.key, shownKey = W.guideShownKey(key, x.sh);
+    var stored = function (sym) { return W.guideStored(sym, x.sh, key); };
+    var same = function (a, b) {
+      var p = a && W.chordRoot(a), o = b && W.chordRoot(b);
+      return p && o ? p.root === o.root && p.qual === o.qual && p.bass === o.bass : a === b;
+    };
+    var pads = W.padsFor(shownKey).slice(0, 9);
+    var variants = function (base) {
+      WS.variantSheet(W.chordRoot(base) ? base : pads[0].sym, { flats: W.usesFlats(shownKey), label: function (s) { return letters(stored(s), x); }, pick: putChord });
+    };
+    var cur2 = x.sym ? W.guideShown(x.sym, x.sh, key) : null;
+    add(el, h('div', { class: 'gd-eh' }, h('b', { text: cap(x.s.n) + ', bar ' + x.n }), btn('gd-tx gd-pbar', 'Play bar', playBar), btn('gd-tx gd-undo', 'Undo', undo)),
+      h('div', { class: 'gd-beats', role: 'group', 'aria-label': 'Beat' }, x.places.map(function (p) {
+        return h('button', { type: 'button', 'aria-pressed': p.at === sel.at ? 'true' : 'false', onclick: function () { sel.at = p.at; panel(); } },
+          h('small', { text: p.label }), h('b', { text: p.sym ? parts(p.sym, D.bars[x.i], x.sh).join('') : '–' }));
+      })),
+      h('div', { class: 'pads' }, pads.map(function (p) {
+        var at = stored(p.sym);
+        return WS.padButton({ label: p.label, name: letters(at, x), sym: p.sym }, same(x.sym, at), function () { putChord(p.sym); }, function () { variants(p.sym); });
+      }), h('button', { type: 'button', class: 'pad', title: 'Hold a pad for 7, 9, sus or another bass', onclick: function () { variants(cur2 || pads[0].sym); } }, h('span', { class: 'n', text: '…' }), h('span', { class: 'c', text: 'More' }))));
+    var twins = W.guideTwins(C.sheet, x.i, sel.before);
+    var ops = h('div', { class: 'gd-eops' },
+      twins.length ? btn('gd-tx gd-same', 'Same fix in ' + twins.map(function (t) { return cap(t.n); }).join(', '), function () {
+        edit(function (sh) {
+          var ch = sh.bars[x.i].ch || [];
+          twins.forEach(function (t) { sh.bars[t.i].ch = E.clone(ch); delete sh.bars[t.i].rep; });
+          sel.before = E.clone(ch);
+        });
+        toast('Fixed there too.');
+      }) : null,
+      ok,
+      btn('gd-tx', 'Remove chord', function () { if (!x.sym) toast('There is no chord on this beat.'); else putChord(null); }),
+      btn('gd-tx', 'Half beat earlier', function () { moveChord(-1); }),
+      btn('gd-tx', 'Half beat later', function () { moveChord(1); }),
+      btn('gd-tx', 'Add bar after', function () { changeBar('add'); }),
+      btn('gd-tx', 'Duplicate bar', function () { changeBar('dup'); }),
+      btn('gd-tx', 'Remove bar', function () { changeBar('remove'); }),
+      btn('gd-tx', 'Section…', sectionSheet),
+      btn('gd-tx', 'Full sheet', function () { openFrom({ k: 'song', mode: 'transcribe' }); }));
+    add(el, ops);
+    ops.scrollLeft = twins.length ? 0 : left;
+    barBtn();
+  }
+  function openFrom(extra) { au.pause(); WS.go(Object.assign({ id: C.songId, setId: C.set ? C.set.id : null, idx: C.set ? C.idx : undefined }, extra)); }
+
   /* ---------- the Keys panel ---------- */
   function steps(d) { if (!d) return 'no change'; var a = Math.abs(d); return (d > 0 ? 'up ' : 'down ') + (a === 1 ? '½ step' : a % 2 ? (a - 1) / 2 + '½ steps' : a === 2 ? '1 step' : a / 2 + ' steps'); }
   function secStart(s, p) { var sc = D.secs[s], len = [].concat.apply([], sc.lines).length; return tOf(D.seq[sc.i + (p - 1) * len][3]); }
@@ -492,17 +725,28 @@ WS.guideView = function (v, mode) {
 
   /* ---------- More ---------- */
   function more() {
-    var s, list = [], at = { id: C.songId, setId: C.set ? C.set.id : null, idx: C.set ? C.idx : undefined };
+    var s, list = [];
     function item(label, fn) { list.push(h('button', { type: 'button', text: label, onclick: function () { s.close(); fn(); } })); }
-    function open(extra) { au.pause(); WS.go(Object.assign({}, at, extra)); }
-    item('Full sheet (chords, typing, staff)', function () { open({ k: 'song', mode: 'transcribe' }); });
-    item('Learn screen (loops with YouTube, band hits)', function () { open({ k: 'learn', old: true }); });
-    item('Listen', function () { open({ k: 'song', mode: 'listen' }); });
+    if (mode === 'practice') {
+      item('Edit chords', function () { setEditing(true); });
+      if (checked()) item('Mark as not checked', notChecked);
+    } else item('Edit chords', function () {
+      WS.replaceTop({ k: 'learn', id: C.songId, setId: C.set ? C.set.id : null, idx: C.set ? C.idx : undefined, sec: S[cur].i, edit: true });
+    });
+    item('Full sheet (chords, typing, staff)', function () { openFrom({ k: 'song', mode: 'transcribe' }); });
+    item('Learn screen (loops with YouTube, band hits)', function () { openFrom({ k: 'learn', old: true }); });
+    item('Listen', function () { openFrom({ k: 'song', mode: 'listen' }); });
     item('Song details', function () { au.pause(); WS.editSong(WS.songById(C.songId), function () { WS.render(true); }); });
     item('Audio file', function () { au.pause(); WS.audioSheet(WS.songById(C.songId), function () { WS.render(true); }); });
     s = sheet([h('h3', { text: C.song.title }), h('div', { class: 'menu-list' }, list)]);
   }
+  if (mode === 'practice') {
+    edBtn = h('button', { type: 'button', class: 'gd-tx gd-edit', 'aria-pressed': 'false', html: WS.icon('edit') + '<span>Edit</span>', onclick: function () { setEditing(!editing); } });
+    add(root.querySelector('.gd-head'), edBtn);
+    root.classList.add('can-edit');
+  }
   add(root.querySelector('.gd-head'), ib('more', 'More', more, 'gd-more'));
+  q('ok').onclick = chartRight;
 
   /* ---------- controls ---------- */
   function on(cls, fn) { q(cls).addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) fn(b.getAttribute('data-v'), b); }); }
@@ -529,8 +773,9 @@ WS.guideView = function (v, mode) {
     var s = e.target.closest('svg.gd-ln'); if (!s) return;
     var x = e.clientX - s.getBoundingClientRect().left, k = +s.closest('.gd-sec').getAttribute('data-k');
     var bb = WS.$$('.bb', s).filter(function (b) { var g = G[k + ':' + b.getAttribute('data-b')]; return x >= g.x0 && x < g.x1; })[0]; if (!bb) return;
-    var j = +bb.getAttribute('data-b'), e0 = S[k + 1] ? S[k + 1].i : D.seq.length, list = D.seq.slice(S[k].i, e0).filter(function (z) { return z[0] === j; }), c = D.seq[Math.max(0, occ)];
-    var same = list.filter(function (z) { return k === cur && z[1] === c[1]; })[0] || list[0];
+    var j = +bb.getAttribute('data-b');
+    if (editing) { select(k, j, x); return; }
+    var same = occurrence(k, j);
     if (loop) { cur = k; hi(); }
     seek(tOf(same[3]) + .005);
   };
@@ -560,17 +805,18 @@ WS.guideView = function (v, mode) {
     if (mode === 'stage') {
       if (f || (sp && (tag !== 'BUTTON' || t.closest('.gd-foot')))) { e.preventDefault(); if (!e.repeat) step(t.classList && t.classList.contains('gd-bk') && sp ? -1 : 1); }
       else if (b) { e.preventDefault(); if (!e.repeat) step(-1); }
-    } else if (e.key === ' ' && tag !== 'BUTTON') { e.preventDefault(); q('play').click(); }
+    } else if (e.key === 'Escape' && editing) { e.preventDefault(); setEditing(false); }
+    else if (e.key === ' ' && (tag !== 'BUTTON' || (editing && t.closest('.gd-ep')))) { e.preventDefault(); q('play').click(); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); jump(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); jump(-1); }
   }
   // Space on a focused button would also click it on key up
-  function onKeyUp(e) { if (mode === 'stage' && e.key === ' ' && e.target && e.target.tagName === 'BUTTON' && e.target.closest('.gd-foot')) e.preventDefault(); }
+  function onKeyUp(e) { if (e.key === ' ' && e.target && e.target.tagName === 'BUTTON' && e.target.closest(mode === 'stage' ? '.gd-foot' : '.gd-ep')) e.preventDefault(); }
 
   /* ---------- changes from the Sheet or the audio store ---------- */
   function signature() {
     var it = C.item || {};
     return JSON.stringify([C.sheet.guide, C.sheet.bars, C.sheet.key, it.key, it.key0, it.mods, it.to, it.singer, it.note, it.only, C.marks._keys, C.marks._rk,
-      C.items.map(function (x) { return [x.t, x.song, x.title, x.key, x.text]; }), C.idx, C.song.title, C.song.key, C.bpm, C.song.patch, C.song.audio, A.state(C.song.audio), WS.chordView(), WS.lsGet('ws-tri', true)]);
+      C.items.map(function (x) { return [x.t, x.song, x.title, x.key, x.text]; }), C.marks._ok, C.src, C.idx, C.song.title, C.song.key, C.bpm, C.song.patch, C.song.audio, A.state(C.song.audio), WS.chordView(), WS.lsGet('ws-tri', true)]);
   }
   function onData() {
     if (dead || !D) return;
@@ -628,6 +874,7 @@ WS.guideView = function (v, mode) {
     else if (mode === 'stage' && C.item && C.item.only === 'chorus') cur = Math.max(0, S.findIndex(function (s) { return /^chorus/i.test(s.n); }));
     v.end = false;
     want = cur ? secT(cur)[0] : 0;
+    if (v.edit) setEditing(true);
     paint(); load();
     rw = scr.clientWidth;
     watch = new ResizeObserver(function () { var w = scr.clientWidth; if (w !== rw) { rw = w; keep(); } });

@@ -284,28 +284,7 @@ views.learn = function (v) {
     if (sym) { Synth.unlock(); if (!(ready() && ui.player.playing())) Synth.chord(Synth.chordMidis(sym, 48)); }
     blockEdit(function (bars, sh) { W.barOps.setChord(bars, sel.bar, sel.at, sym ? toStored(sym, sh, info.gi) : null); });
   }
-  function padButton(p, on, tapFn, holdFn) {
-    var t = null, held = false;
-    var el = h('button', { type: 'button', class: 'pad' + (on ? ' on' : '') }, h('span', { class: 'n', text: p.label }), h('span', { class: 'c', text: p.name }));
-    el.addEventListener('pointerdown', function () { held = false; clearTimeout(t); t = setTimeout(function () { held = true; holdFn(p); }, 500); });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { el.addEventListener(n, function () { clearTimeout(t); }); });
-    el.addEventListener('click', function () { if (!held) tapFn(p); });
-    el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-    return el;
-  }
-  function variants(sym) {
-    var s;
-    function pick(x) { s.close(); putChord(x); }
-    var parts0 = W.chordRoot(sym), flats = W.usesFlats(C.key);
-    var bass = parts0 ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (pc) {
-      var name = W.bassName(parts0.rootName, parts0.qual, pc, flats);
-      return btn('chip', '/' + W.prettyChord(name), function () { pick(parts0.rootName + parts0.qual + '/' + name); });
-    }) : [];
-    s = sheet([h('h3', { text: W.prettyChord(sym) }),
-      h('div', { class: 'chipgrid' }, W.variantsOf(sym).map(function (x) { return btn('chip', W.prettyChord(x), function () { pick(x); }); })),
-      h('div', { class: 'small', text: 'Another bass note' }), h('div', { class: 'chipgrid' }, bass),
-      h('div', { class: 'row' }, btn('btn grow', 'N.C.', function () { pick('N.C.'); }), btn('btn grow', 'No chord here', function () { pick(null); }), btn('btn grow', 'Cancel', function () { s.close(); }))]);
-  }
+  function variants(sym) { WS.variantSheet(sym, { flats: W.usesFlats(C.key), pick: putChord }); }
   function sectionSheet(key) {
     var b = key && blockByKey(key), s;
     var add_ = h('div', { class: 'chipgrid' }, NEW_SECTIONS.map(function (n) {
@@ -348,7 +327,7 @@ views.learn = function (v) {
     return h('div', { class: 'padbar' },
       h('div', { class: 'ph' }, h('b', { text: info.b.name + ', bar ' + (sel.bar + 1) + ', beat ' + info.beat }), h('span', { text: 'Hold a pad for 7, 9, sus or another bass' }), btn('link', 'Close', function () { ui.sel = null; draw(); })),
       h('div', { class: 'pads' }, pads.map(function (p) {
-        return padButton(p, info.sym === p.sym, function (x) { putChord(x.sym); }, function (x) { variants(x.sym); });
+        return WS.padButton(p, info.sym === p.sym, function (x) { putChord(x.sym); }, function (x) { variants(x.sym); });
       }), more),
       h('div', { class: 'ops' },
         btn('', 'Add bar', function () { blockEdit(function (bars) { W.barOps.add(bars, sel.bar); }); }),
@@ -398,8 +377,7 @@ views.learn = function (v) {
   function confirmChart() {
     fresh();
     if (!C.chords) { toast('There are no chords yet.'); return; }
-    setSt('chart', true);
-    WS.setMarks(songId, { _ok: true, _src: C.src === 'book' ? 'book' : 'checked' });
+    WS.markChecked(songId, v.setId, C.idx);
     fresh(); ui.sel = null; draw(); toast('Marked as checked.');
   }
   function sourceCard() {
@@ -407,6 +385,7 @@ views.learn = function (v) {
     if (C.src === 'book') { t = 'Official book'; p = 'Chords are from the church book. Bar lines may be a guess. Tap any chord to change it.'; }
     else if (C.src === 'web') { t = 'Draft from the web'; p = 'Play it once and listen. Tap any chord to change it.'; }
     else if (C.src === 'checked') { t = 'Checked by you'; p = 'Tap any chord to change it.'; }
+    else if (C.src === 'rec') { t = 'Not checked yet'; p = 'Play it once and listen. Tap any chord to change it.'; }
     else { t = 'Your chart'; p = 'Play it once and listen. Tap any chord to change it.'; }
     return h('section', { class: 'card2' }, h('h2', { text: t }), h('p', { text: p }), C.song.notes ? h('p', { class: 'notes', text: C.song.notes }) : null);
   }

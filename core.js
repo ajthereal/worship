@@ -2128,6 +2128,87 @@ function guideEdit(obj, change, fallback, minor) {
   return obj;
 }
 
+/* ---------- fixing chords and bars in the guide chart ---------- */
+// The key a bar is shown in, `shift` semitones up from the key it is stored in.
+function guideShownKey(barKey, shift) { var k = parseKey(barKey) || parseKey('C'); return guideKeyName(k.root + shift, k.minor); }
+// A chord as tapped on screen -> as stored in a bar of barKey; and back, spelled so it can be edited again.
+function guideStored(sym, shift, barKey) { return mod12(shift) ? transposeChordSym(sym, -shift, usesFlats(barKey)) : normChordSym(sym); }
+function guideShown(sym, shift, barKey) { return mod12(shift) ? transposeChordSym(sym, shift, usesFlats(guideShownKey(barKey, shift))) : normChordSym(sym); }
+// Where a chord can sit in a bar: every beat, plus every chord that is off the beat. bu = units per beat.
+function guidePlaces(units, bu, ch) {
+  var ats = [];
+  for (var u = 0; u < units; u += bu) ats.push(u);
+  (ch || []).forEach(function (c) { if (ats.indexOf(c.at) < 0) ats.push(c.at); });
+  return ats.sort(function (a, b) { return a - b; }).map(function (at) {
+    var off = at % bu, part = off / bu, c = (ch || []).filter(function (x) { return x.at === at; })[0];
+    var tail = !off ? '' : part === 0.5 ? '&' : part === 0.25 ? 'e' : part === 0.75 ? 'a' : Math.abs(part - 1 / 3) < 0.01 ? '&' : Math.abs(part - 2 / 3) < 0.01 ? 'a' : '+';
+    return { at: at, label: (Math.floor(at / bu) + 1) + tail, sym: c ? c.c : null };
+  });
+}
+// The new position of the chord at `at` moved by `step` units, or null when it would leave the bar or land on another chord.
+function guideMove(ch, at, step, units) {
+  var to = at + step;
+  if (to < 0 || to >= units || !(ch || []).some(function (c) { return c.at === at; }) || ch.some(function (c) { return c.at === to; })) return null;
+  return to;
+}
+// Which section a bar is in: {k: index in guide.secs, from, to} (bar indexes), or null.
+function guideSecAt(sheet, i) {
+  var secs = sheet.guide.secs, from = 0;
+  for (var k = 0; k < secs.length; k++) {
+    var len = secs[k].lines.reduce(function (a, b) { return a + b; }, 0);
+    if (i >= from && i < from + len) return { k: k, from: from, to: from + len - 1 };
+    from += len;
+  }
+  return null;
+}
+function chSig(ch) { return JSON.stringify((ch || []).slice().sort(function (a, b) { return a.at - b.at; }).map(function (c) { return [c.at, c.c]; })); }
+function baseName(n) { return String(n || '').trim().replace(/(\s+(\d+[a-z]?|[a-z])|\s*\d+)$/i, '').toLowerCase(); }
+// Bars at the same place in other sections of the same name that had the chords bar i had before (beforeCh).
+function guideTwins(sheet, i, beforeCh) {
+  var here = guideSecAt(sheet, i); if (!here) return [];
+  var secs = sheet.guide.secs, name = baseName(secs[here.k].n), pos = i - here.from, was = chSig(beforeCh), len = sheet.bars[i].len || '', from = 0, out = [];
+  if (chSig(sheet.bars[i].ch) === was) return [];
+  secs.forEach(function (s, k) {
+    var n = s.lines.reduce(function (a, b) { return a + b; }, 0), j = from + pos, b = sheet.bars[j];
+    if (k !== here.k && pos < n && baseName(s.n) === name && b && (b.len || '') === len && chSig(b.ch) === was) out.push({ i: j, n: String(s.n || '') });
+    from += n;
+  });
+  return out;
+}
+// Add, duplicate or remove bar i and keep the guide fitting. false (and nothing changed) when a section would be left empty.
+function guideBar(sheet, op, i) {
+  var g = sheet.guide, sec = guideSecAt(sheet, i); if (!sec) return false;
+  if (op === 'remove' && sec.from === sec.to) return false;
+  var s = g.secs[sec.k], plays = Math.max(1, Math.floor(s.play) || 1), beatsOf = function (j) { var rb = resolveBars(sheet)[j]; return round4(rb.units / rb.mbu); };
+  var li = 0, left = i - sec.from;
+  while (left >= s.lines[li]) { left -= s.lines[li]; li++; }
+  var slice = sheet.bars.slice(sec.from, sec.to + 1), j = i - sec.from, delta = op === 'remove' ? -1 : 1, beats;
+  if (op === 'remove') {
+    beats = -beatsOf(i);
+    var gone = slice[j], after = sheet.bars[i + 1];
+    // section names and repeat starts move on, end signs move back, key, time and tempo stay in force from here
+    if (slice[j + 1]) moveAttrs(gone, slice[j + 1], ['mark', 'label', 'repStart', 'segno']);
+    if (j) moveAttrs(gone, slice[j - 1], TAIL_ATTRS);
+    if (after) moveAttrs(gone, after, ['key', 'time', 'tempo']);
+    slice.splice(j, 1);
+  } else if (op === 'dup') barOps.duplicate(slice, j);
+  else barOps.add(slice, j);
+  Array.prototype.splice.apply(sheet.bars, [sec.from, sec.to - sec.from + 1].concat(slice));
+  if (delta > 0) beats = beatsOf(i + 1);
+  s.lines[li] += delta;
+  if (!s.lines[li]) s.lines.splice(li, 1);
+  var cues = {};
+  Object.keys(g.cues || {}).forEach(function (key) {
+    var n = +key;
+    if (delta < 0 && n === i) return;
+    cues[n > i ? n + delta : n] = g.cues[key];
+  });
+  if (g.cues) g.cues = cues;
+  if (g.endb) g.endb = round4(g.endb + beats * plays);
+  g.nb = sheet.bars.length;
+  return true;
+}
+
 /* ---------- tapping chords in ---------- */
 function unitSec(bpm, bu) { return 60 / (bpm || 90) / (bu || 2); }
 // seconds from bar 1 -> {at: unit in the section, pass} or null when tapped during the lead-in
@@ -2333,8 +2414,28 @@ function videoScale(expected, start, end) {
   return Math.abs(k - 1) <= 0.04 ? k : 1;
 }
 
+/* ---------- which set the app shows ---------- */
+// The nearest set dated today or later, else the latest past one.
+function autoSet(sets, today) {
+  var up = sets.filter(function (s) { return s.date && s.date >= today; }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.updated < b.updated ? 1 : -1); });
+  if (up.length) return { set: up[0], past: false };
+  var past = sets.filter(function (s) { return s.date && s.date < today; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+  if (past.length) return { set: past[0], past: true };
+  return { set: sets[sets.length - 1] || null, past: false };
+}
+// A set picked by hand {id, auto} holds while it exists and the automatic set is still the one it was picked over.
+function pickSet(sets, today, pick) {
+  var live = (sets || []).filter(function (s) { return s.deleted !== '1'; }), a = autoSet(live, today);
+  if (pick && pick.auto === (a.set ? a.set.id : '')) {
+    var s = live.filter(function (x) { return x.id === pick.id; })[0];
+    if (s) return { set: s, past: false, picked: true };
+  }
+  return { set: a.set, past: a.past, picked: false };
+}
+
 /* ---------- readiness, source, recording ---------- */
-var SRC_LABEL = { book: 'Official book', checked: 'Checked by you', web: 'Web draft' };
+// rec: a chart made from a recording that is not confirmed yet
+var SRC_LABEL = { book: 'Official book', checked: 'Checked by you', web: 'Web draft', rec: 'Not checked yet' };
 function sourceOf(marks, notes) {
   if (marks && typeof marks._src === 'string') return marks._src;
   if (/Worship Legacy book/i.test(notes || '')) return 'book';
@@ -2366,6 +2467,7 @@ var api = {
   prettyChord: prettyChord, blocks: blocks, sectionKind: sectionKind, shortName: shortName, defaultMap: defaultMap, songMap: songMap, arrange: arrange, mapOp: mapOp,
   editBlock: editBlock, barOps: barOps, newMark: newMark, hasChords: hasChords, addSection: addSection, renameSection: renameSection, removeSection: removeSection,
   guideOf: guideOf, guideTime: guideTime, guideSections: guideSections, guideSchedule: guideSchedule, guideNote: guideNote, guideChordParts: guideChordParts, guideCue: guideCue, guideKeyName: guideKeyName, guidePlan: guidePlan, guideEdit: guideEdit, parseBundle: parseBundle,
+  guideShownKey: guideShownKey, guideStored: guideStored, guideShown: guideShown, guidePlaces: guidePlaces, guideMove: guideMove, guideSecAt: guideSecAt, guideTwins: guideTwins, guideBar: guideBar, pickSet: pickSet,
   padsFor: padsFor, variantsOf: variantsOf, unitSec: unitSec, quantizeTap: quantizeTap, tapPut: tapPut, blockTaps: blockTaps, commitTaps: commitTaps,
   hitsToEvents: hitsToEvents, hasHits: hasHits, SRC_LABEL: SRC_LABEL, sourceOf: sourceOf, nextAction: nextAction, keyboardTranspose: keyboardTranspose, snapRate: snapRate,
   SHARP: SHARP, FLAT: FLAT, SONG_COLS: SONG_COLS, SET_COLS: SET_COLS,

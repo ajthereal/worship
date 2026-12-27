@@ -536,3 +536,17 @@ body:has(.stg.editing) #toast { bottom: calc(var(--safe-b) + 160px); }
   .live .ltools .chip { min-width: 44px; padding: 0 10px; }
   .tr:not(.narrow) .tr-right { width: 300px; }
 }
+
+/* ---- Setlist: which set, and picking another ---- */
+.htitle .hm { flex: 1; min-width: 0; }
+@media (max-width: 599px) { .htitle { flex-wrap: wrap; row-gap: 6px; } .htitle .hm { flex-basis: 100%; } }
+.setpick { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; margin-top: 8px; padding: 6px 12px; border-radius: 12px; background: var(--card); text-align: left; }
+.setpick .m, .setrow .m { display: flex; flex-direction: column; min-width: 0; }
+.setpick b { font-size: 18px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; }
+.setpick small, .setrow small { font-size: 14px; font-weight: 600; color: var(--mut); }
+.setpick .c { display: flex; align-items: center; gap: 4px; font-size: 15px; font-weight: 700; flex: none; }
+.setgroup { display: flex; flex-direction: column; }
+.setgroup h4 { margin: 0 0 2px; font-size: 14px; color: var(--mut); }
+.setrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 56px; padding: 6px 4px; text-align: left; border-bottom: 1px solid var(--line); flex: none; }
+.setrow b { font-size: 16px; overflow-wrap: anywhere; }
+.setrow .now { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; flex: none; }

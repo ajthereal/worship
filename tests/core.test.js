@@ -1,5 +1,6 @@
 // Run: node tests/core.test.js
 const C = require('../core.js');
+const assert = require('assert');
 let pass = 0, fail = 0;
 const failures = [];
 function t(name, fn) {
@@ -804,6 +805,87 @@ function synth(sr, seconds, bpm, chords) {
     C.guideEdit(n, { add: { s: 0, p: 1, k: 7 } }, 'E'); eq(n.to0, ''); C.guideEdit(n, { remove: 0 }, 'E'); eq(n, { key: 'E' });
     C.guideEdit(n, { add: { s: 0, p: 1, k: 7 } }, 'E'); C.guideEdit(n, { start: 6 }, 'E'); C.guideEdit(n, { reset: true }, 'E'); eq(n, { key: 'E' });
     eq(C.guidePlan(null, 'Bb'), { k: 10, list: 10, mods: [], to: null, name: 'Bb' });
+  });
+
+  const editSheet = () => {
+    const bar = (c, x) => Object.assign({ ch: c ? [{ at: 0, c }] : [], ev: [] }, x);
+    const bars = [bar('E', { mark: 'A', label: 'Verse 1' }), bar('A'), bar('B'), bar('E', { double: true }),
+      bar('E', { mark: 'B', label: 'Chorus 1' }), bar('A', { repStart: true }), bar('B', { repEnd: true }),
+      bar('E', { mark: 'C', label: 'Verse 2' }), bar('A'), bar('B'), bar('E'),
+      bar('C#m', { mark: 'D', label: 'Outro', key: 'F#' }), bar('F#', { final: true })];
+    return { v: 1, key: 'E', time: '4/4', sub: 8, bars, guide: { v: 1, P0: 1, B: 0.5, nb: 13, endb: 64, cues: { 2: [[0, 'drop', 0]], 4: [[0, 'in', 0]], 12: [[0, 'end', 0]] },
+      secs: [{ n: 'VERSE 1', lines: [4] }, { n: 'CHORUS 1', play: 2, lines: [3] }, { n: 'VERSE 2', lines: [4] }, { n: 'OUTRO', lines: [2] }] } };
+  };
+  await t('guide chords: tapped as shown, stored in the sheet key, in all 12 keys', () => {
+    const pc = (s) => { const c = C.chordRoot(s); return c ? [c.root, c.qual, c.bass] : s; };
+    const back = (s) => s.replace(/♯/g, '#').replace(/♭/g, 'b');
+    let n = 0;
+    for (const key of ['E', 'F', 'Bb', 'Am']) for (let sh = -6; sh <= 6; sh++) {
+      const pads = C.padsFor(C.guideShownKey(key, sh));
+      const all = pads.reduce((a, p) => a.concat(p.sym, C.variantsOf(p.sym)), ['N.C.']);
+      for (const x of all) {
+        const stored = C.guideStored(x, sh, key), shown = C.guideChordParts(stored, key, sh, false, { triangle: false });
+        const want = C.chordParts(x, { triangle: false });
+        const got = back(shown[0]), bass = back(shown[2]).slice(1);
+        const c = C.chordRoot(x);
+        if (c) {
+          const r = /^[A-G][#b]?/.exec(got)[0];
+          const idx = (name) => ('C D EF G A B'.indexOf(name[0]) + (name[1] === '#' ? 1 : name[1] === 'b' ? -1 : 0) + 12) % 12;
+          assert.strictEqual(idx(r), c.root, key + ' ' + sh + ' ' + x + ' shows ' + got);
+          if (c.bass >= 0) assert.strictEqual(idx(bass), c.bass, key + ' ' + sh + ' ' + x + ' bass ' + bass);
+          assert.strictEqual(/m$/.test(got), !!want.minor, x + ' ' + got);
+        }
+        eq(pc(C.guideShown(stored, sh, key)), pc(x)); n++;
+      }
+    }
+    assert.ok(n > 2000);
+  });
+  await t('guide beats, off-beat chords and half-beat moves', () => {
+    const p = (u, bu, ch) => C.guidePlaces(u, bu, ch).map(x => x.label + ':' + (x.sym || '-'));
+    eq(p(8, 2, [{ at: 0, c: 'E' }, { at: 7, c: 'A' }]), ['1:E', '2:-', '3:-', '4:-', '4&:A']);
+    eq(p(16, 4, [{ at: 2, c: 'E' }, { at: 15, c: 'B' }]), ['1:-', '1&:E', '2:-', '3:-', '4:-', '4a:B']);
+    eq(p(6, 3, [{ at: 0, c: 'E' }, { at: 5, c: 'A' }]), ['1:E', '2:-', '2a:A']);
+    const ch = [{ at: 0, c: 'E' }, { at: 2, c: 'A' }];
+    eq([C.guideMove(ch, 0, -2, 16), C.guideMove(ch, 0, 2, 16), C.guideMove(ch, 2, 2, 16), C.guideMove(ch, 2, 14, 16), C.guideMove(ch, 4, 2, 16)], [null, null, 4, null, null]);
+  });
+  await t('the same fix is offered for bars that had the same chords', () => {
+    const s = editSheet(), before = JSON.parse(JSON.stringify(s.bars[1].ch));
+    eq(C.guideTwins(s, 1, before), []);
+    s.bars[1].ch = [{ at: 0, c: 'F#m' }];
+    eq(C.guideTwins(s, 1, before), [{ i: 8, n: 'VERSE 2' }]);
+    s.bars[8].ch = [{ at: 0, c: 'B' }];
+    eq(C.guideTwins(s, 1, before), []);
+  });
+  await t('guide bars can be added, copied and removed', () => {
+    for (const op of ['add', 'dup', 'remove']) for (let i = 0; i < 13; i++) {
+      const s = editSheet(), sec = C.guideSecAt(s, i), plays = sec.k === 1 ? 2 : 1, d = op === 'remove' ? -1 : 1;
+      assert.strictEqual(C.guideBar(s, op, i), true, op + ' ' + i);
+      const m = C.guideOf(s); assert.ok(m, op + ' ' + i);
+      assert.strictEqual(s.guide.nb, 13 + d); assert.strictEqual(s.guide.endb, 64 + d * 4 * plays);
+      eq(m.secs.map(x => s.bars[x.lines[0][0]].label), ['Verse 1', 'Chorus 1', 'Verse 2', 'Outro']);
+      const last = m.secs.map(x => x.lines[x.lines.length - 1].slice(-1)[0]);
+      eq([s.bars[last[0]].double, s.bars[last[1]].repEnd, s.bars[s.bars.length - 1].final, s.bars[m.secs[3].lines[0][0]].key], [true, true, true, 'F#']);
+      assert.strictEqual(s.bars.filter(b => b.repStart).length, 1);
+    }
+    const a = editSheet(); C.guideBar(a, 'add', 1); eq(Object.keys(a.guide.cues), ['3', '5', '13']);
+    const r = editSheet(); C.guideBar(r, 'remove', 4); eq(Object.keys(r.guide.cues), ['2', '11']);
+    const dup = editSheet(); C.guideBar(dup, 'dup', 2); eq([dup.bars[3].ch, dup.guide.cues[3]], [dup.bars[2].ch, undefined]);
+    const one = editSheet(); one.guide.secs = [{ n: 'A', lines: [12] }, { n: 'B', lines: [1] }];
+    assert.strictEqual(C.guideBar(one, 'remove', 12), false); assert.strictEqual(one.bars.length, 13);
+    const two = editSheet(); two.guide.secs[0].lines = [3, 1]; C.guideBar(two, 'remove', 3); eq(two.guide.secs[0].lines, [3]);
+  });
+  await t('which set the app shows', () => {
+    const set = (id, date, x) => Object.assign({ id, date, updated: '' }, x), today = '2026-12-27';
+    const all = [set('old', '2026-12-20'), set('next', '2027-01-03'), set('later', '2027-01-10')];
+    const got = (sets, pick) => { const r = C.pickSet(sets, today, pick); return [r.set && r.set.id, r.past, r.picked]; };
+    eq(got(all), ['next', false, false]);
+    eq(got(all, { id: 'old', auto: 'next' }), ['old', false, true]);
+    eq(got(all, { id: 'old', auto: 'somethingelse' }), ['next', false, false]);
+    eq(got(all.concat(set('new', '2026-12-28')), { id: 'old', auto: 'next' }), ['new', false, false]);
+    eq(got(all.concat(set('gone', '2027-02-01', { deleted: '1' })), { id: 'gone', auto: 'next' }), ['next', false, false]);
+    eq(got([all[0]]), ['old', true, false]);
+    eq(got([set('u', '')]), ['u', false, false]);
+    eq(got([], { id: 'x', auto: '' }), [null, false, false]);
   });
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');

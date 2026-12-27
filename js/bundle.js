@@ -15,15 +15,18 @@ function findSong(f) {
 function addChart(f) {
   var found = findSong(f), song = found ? Object.assign({}, found) : WS.newSongRow({ id: f.id, title: f.title, artist: f.artist || '' });
   var json = JSON.stringify(f.sheet), sig = hash(json), had = S.sheets[song.id], changed = false;
-  var seen = S.meta.imp = S.meta.imp || {};
+  var seen = S.meta.imp = S.meta.imp || {}, newChart = false;
   // the same chart imported here before is left alone, so later edits to it survive
-  if (!had || (seen[song.id] !== sig && JSON.stringify(had.j) !== json)) { WS.saveSheet(song.id, JSON.parse(json), { imported: true }); changed = true; }
+  if (!had || (seen[song.id] !== sig && JSON.stringify(had.j) !== json)) { WS.saveSheet(song.id, JSON.parse(json), { imported: true }); changed = newChart = true; }
   seen[song.id] = sig;
   ['key', 'bpm', 'time'].forEach(function (k) { if (f[k]) song[k] = String(f[k]); });
   if (!song.artist && f.artist) song.artist = f.artist;
   if (/^Web draft/i.test(song.notes || '')) song.notes = 'Chart made from the recording.';
   var marks = WS.marksOf(song);
-  marks._src = 'checked'; marks._ok = true; delete marks._map;
+  // a new chart is not checked until AJ has listened to it, unless the file says it is ready
+  if (f.ready) { marks._src = 'checked'; marks._ok = true; }
+  else if (newChart) { marks._src = 'rec'; delete marks._ok; }
+  delete marks._map;
   song.marks = JSON.stringify(marks);
   if (!found || Object.keys(song).some(function (k) { return String(song[k]) !== String(found[k]); })) { WS.commitSong(song); changed = true; }
   if (f.ready && markReady(song.id)) changed = true;

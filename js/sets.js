@@ -87,6 +87,7 @@ function statusOfPaste(it) {
   var src = W.sourceOf(WS.marksOf(m), m.notes);
   var moved = it.key && m.key && W.semitoneShift(m.key, it.key) ? ', moved from ' + W.prettyChord(m.key) + ' to ' + W.prettyChord(it.key) : '';
   if (src === 'book') return { cls: 'draft', text: 'Official book' + moved };
+  if (src === 'rec' && !WS.marksOf(m)._ok) return { cls: 'draft', text: 'Not checked yet' + moved };
   if (src === 'web') return { cls: 'draft', text: 'Draft chart' + moved };
   return { cls: 'done', text: 'In your library' + moved };
 }
@@ -238,8 +239,7 @@ function savePasteDraft(choice) {
   }
   PASTE = null;
   WS.NAV.tab = 'sets'; WS.NAV.stack = [{ k: 'sets' }];
-  if (WS.homeSet().set && WS.homeSet().set.id === set.id) render();
-  else go({ k: 'set', id: set.id });
+  WS.pickSet(set.id);
   toast('Saved' + (newSongs ? '. ' + newSongs + (newSongs === 1 ? ' new song added to the library' : ' new songs added to the library') : ''));
 }
 
