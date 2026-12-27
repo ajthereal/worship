@@ -9,6 +9,20 @@ var A = WS.Audio, Synth = WS.Synth;
 
 var MYKEYS = {};   // songId -> practise in the service keys (true) or with the recording as it is
 var warned = {};
+var padAt = 0;     // last touch of a Stage pad; outlives the view, so the click of that touch is ignored after a song change
+// the Stage pads act as soon as they are touched, by any finger, even with a palm resting on the screen
+WS.stagePad = function (b, go) {
+  var up = function (e) { b.classList.remove('down'); if (e.type === 'pointerup') padAt = Date.now(); };
+  b.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false }); // no click, zoom or callout after a touch
+  b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  b.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    padAt = Date.now(); b.classList.add('down'); go();
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { b.addEventListener(n, up); });
+  // a click with no touch or mouse press behind it (VoiceOver, a switch)
+  b.addEventListener('click', function () { if (Date.now() - padAt > 700) go(); });
+};
 WS.hasGuide = function (songId) { return !!W.guideOf(WS.getSheet(songId)); };
 // same, and says why when a song's chart can no longer be used
 WS.guideCheck = function (songId) {
@@ -69,7 +83,7 @@ WS.guideView = function (v, mode) {
   var scr = q('scr'), box = q('ch'), au = root.querySelector('audio'), dlg = q('dlg');
   var C = null, D = null, plan = null, S = [], G = {};
   var cur = 0, speed = 1, loop = false, occ = -1, ready = false, want = 0, quiet = 0, tok = 0, lastLine = null;
-  var pinned = null, job = null, jobKey = '', loaded = '', reloadLater = false, wl = null, dead = false, rafId = 0, wakeMsgT = null, dirty = false, back = null, sig = '';
+  var pinned = null, job = null, jobKey = '', loaded = '', reloadLater = false, wl = null, dead = false, rafId = 0, wakeMsgT = null, dirty = false, back = null, sig = '', aim = null;
   var view = WS.chordView() === 'num' ? 'rom' : 'let';
   var zoom = +WS.lsGet('ws-gd-zoom-' + mode, 1) || 1;
   var cx = document.createElement('canvas').getContext('2d');
@@ -137,7 +151,7 @@ WS.guideView = function (v, mode) {
       html += '</section>';
     });
     box.innerHTML = html + '<div class="gd-mk" hidden></div>';
-    occ = -1; hi(); panel();
+    occ = -1; aim = null; hi(); panel(); fit();
   }
   // one line of the chart as SVG: chords, staff, rhythm, bar lines, cues
   function line(L, width, fs, sh, sk, one) {
@@ -255,7 +269,23 @@ WS.guideView = function (v, mode) {
     foot();
   }
   function smooth() { return matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'; }
-  function toSec(k, how) { var e = qa('.gd-sec')[k]; if (e) scr.scrollTo({ top: k ? e.offsetTop - 6 : 0, behavior: how || smooth() }); }
+  // Stage: how far below the top of the chart a section of height sh sits, so the part before it stays in view
+  function above(sh) {
+    var vh = scr.clientHeight;
+    if (vh < 300) return Math.max(0, Math.min(6, vh - sh)); // a phone held sideways: every line counts
+    return sh <= vh * .72 - 8 ? vh * .28 : sh <= vh ? Math.max(0, vh - sh - 8) : Math.min(60, vh * .2);
+  }
+  // just enough room under the chart for the last section to get to its place
+  function fit() {
+    var all = qa('.gd-sec'), e = all[all.length - 1];
+    if (mode === 'stage' && e) box.style.paddingBottom = Math.max(12, Math.ceil(scr.clientHeight - above(e.offsetHeight) - e.offsetHeight - 4)) + 'px';
+  }
+  // aim is where the chart is heading, so a fast second tap does not measure a scroll that is still moving
+  function scrollChart(top, how) { aim = Math.max(0, Math.min(top, scr.scrollHeight - scr.clientHeight)); scr.scrollTo({ top: aim, behavior: how || smooth() }); }
+  function toSec(k, how) {
+    var e = qa('.gd-sec')[k];
+    if (e) scrollChart(k ? e.offsetTop - (mode === 'stage' ? above(e.offsetHeight) : 6) : 0, how);
+  }
   function press(cls, val) { qa('.gd-' + cls + ' button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-v') === String(val) ? 'true' : 'false'); }); }
 
   /* ---------- stage ---------- */
@@ -270,15 +300,20 @@ WS.guideView = function (v, mode) {
   function foot() {
     if (mode !== 'stage') return;
     var n = S[cur + 1], nx = q('nx'), after = n ? null : nextItem();
-    nx.innerHTML = n ? '<small>Next</small><span>' + esc(n.n) + '</span>' + (n.play ? '<span class="gd-x">' + n.play + '</span>' : '') + (n.to != null ? '<span class="gd-x">' + toTxt(n) + '</span>' : '')
-      : after ? '<small>' + (after.key ? 'Next song' : 'Next') + '</small><span>' + esc(after.name) + '</span>' + (after.key ? '<span class="gd-x">' + esc(after.key) + '</span>' : '')
-        : '<span>' + (C.set ? 'End of the set' : 'End of the song') + '</span>';
+    var pad = function (label, name, tags) {
+      tags = tags.filter(Boolean).map(function (t) { return '<span class="gd-x">' + esc(t) + '</span>'; }).join('');
+      return (label ? '<small>' + label + '</small>' : '') + '<span class="gd-nn' + (name.length > 13 ? ' long' : '') + '">' + esc(name) + '</span>' + (tags ? '<span class="gd-bd">' + tags + '</span>' : '');
+    };
+    nx.innerHTML = n ? pad('Next', n.n, [n.play, toTxt(n)])
+      : after ? pad(after.key ? 'Next song' : 'Next', after.name, [after.key])
+        : pad('', C.set ? 'End of the set' : 'End of the song', []);
   }
   function goItem(i, end) { if (!C.set || i < 0 || i >= C.items.length) return; WS.replaceTop({ k: 'stage', setId: C.set.id, idx: i, end: end }); }
   function step(d) {
     var e = qa('.gd-sec')[cur]; if (!e) return;
-    var vr = scr.getBoundingClientRect(), r = e.getBoundingClientRect();
-    if (d > 0 && r.height > vr.height && r.bottom > vr.bottom + 4) { scr.scrollBy({ top: vr.height * .7, behavior: smooth() }); return; }
+    // only a section taller than the screen takes an extra tap, and only while part of it is on screen
+    var vh = scr.clientHeight, top = aim == null ? scr.scrollTop : aim, z = e.offsetTop + e.offsetHeight;
+    if (d > 0 && e.offsetHeight > vh && e.offsetTop < top + vh && z > top + vh + 4) { scrollChart(Math.min(z - vh + 8, top + vh * .7)); return; }
     var n = cur + d;
     if (n < 0) { goItem(C.idx - 1, true); return; }
     if (n >= S.length) { goItem(C.idx + 1, false); return; }
@@ -779,7 +814,7 @@ WS.guideView = function (v, mode) {
     if (loop) { cur = k; hi(); }
     seek(tOf(same[3]) + .005);
   };
-  q('bk').onclick = function () { step(-1); }; q('nx').onclick = function () { step(1); };
+  WS.stagePad(q('bk'), function () { step(-1); }); WS.stagePad(q('nx'), function () { step(1); });
   q('play').onclick = function () {
     if (!ready) return;
     if (au.paused) { quiet = 0; au.play().then(function () { say(''); }).catch(function (e) { say('The browser blocked playback: ' + e.message); }); } else au.pause();
@@ -794,6 +829,8 @@ WS.guideView = function (v, mode) {
     seek(t);
   };
   ['wheel', 'touchmove'].forEach(function (n) { scr.addEventListener(n, function () { quiet = Date.now() + 5000; }, { passive: true }); });
+  // moved by hand: go by where the chart really is
+  ['wheel', 'touchstart', 'mousedown'].forEach(function (n) { scr.addEventListener(n, function () { aim = null; }, { passive: true }); });
 
   /* ---------- keyboard and pedal ---------- */
   function onKey(e) {
@@ -876,8 +913,12 @@ WS.guideView = function (v, mode) {
     want = cur ? secT(cur)[0] : 0;
     if (v.edit) setEditing(true);
     paint(); load();
-    rw = scr.clientWidth;
-    watch = new ResizeObserver(function () { var w = scr.clientWidth; if (w !== rw) { rw = w; keep(); } });
+    rw = scr.clientWidth; var rh = scr.clientHeight;
+    watch = new ResizeObserver(function () {
+      var w = scr.clientWidth, hh = scr.clientHeight, e = qa('.gd-sec')[cur];
+      if (w !== rw) { rw = w; rh = hh; keep(); }
+      else if (mode === 'stage' && hh !== rh) { rh = hh; fit(); if (e && e.offsetHeight <= hh) toSec(cur, 'auto'); }
+    });
     watch.observe(scr);
     if (mode === 'practice') raf();
     wake();

@@ -203,6 +203,16 @@ views.stage = function (v) {
     var after = arr && arr.entries[st.cur + 1];
     var nextName = after ? after.block.name : (v.idx + 1 < items.length ? (items[v.idx + 1].t === 'cue' ? items[v.idx + 1].text : WS.itemTitle(items[v.idx + 1])) : 'end of set');
     var ni = nextInfo();
+    // Prayer and other cues: the same big pads in the same places as in a song, so the hand stays where it is
+    var cue = !!it && it.t === 'cue';
+    root.classList.toggle('cue', cue);
+    if (cue) {
+      var b = h('button', { type: 'button', class: 'pad-bk', text: 'Back' });
+      var n = h('button', { type: 'button', class: 'pad-nx' }, nextName === 'end of set' ? null : h('small', { text: 'Next' }), h('span', { text: nextName === 'end of set' ? 'End of the set' : nextName }));
+      WS.stagePad(b, function () { step(-1); }); WS.stagePad(n, function () { step(1); });
+      add(foot, h('div', { class: 'then' }, h('div', { class: 't', text: ni.t }), h('div', { class: 's', text: ni.s })), b, n);
+      return;
+    }
     add(foot, btn('sb back', 'Back', function () { step(-1); }), btn('sb next', 'Next: ' + nextName, function () { step(1); }),
       h('div', { class: 'then' }, h('div', { class: 't', text: ni.t }), h('div', { class: 's', text: ni.s })));
   }

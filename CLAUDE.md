@@ -96,6 +96,8 @@ A lead sheet may carry `guide`: `{v:1, P0: seconds of beat 0, B: seconds per bea
 
 Keys of a service live on the set item: `key` (start key), `mods` `[{s: section index in guide.secs, p: which time through (1-based), k:'F'}]`, `key0` (the set list's key, stored the first time the start key is changed in this view). With mods, `to` is the key of the last one, and `to0` keeps the set list's own `to` ('' if none) so it is put back when the last mod is removed or on reset. Without a set the same `{key, mods}` is in `marks._keys`.
 
+Stage (guide view): the playing section sits 28% down the chart with the previous part above it (higher when the section is tall, at the top on a phone held sideways); only a section taller than the screen takes an extra Next tap. Back and Next are big pads that act on `pointerdown` (left column from 900 px wide, under the song map; bottom row below that). Cue screens (Prayer) in `js/stage.js` use the same pads (`WS.stagePad`) in the same places; change both together. "Change key" is hidden in the wide Stage column; the key in the header opens it.
+
 ## Recordings from the device
 
 `song.audio` is `dev:<songId>` for a file picked on the device (`A.addLocal`, stored like a finished download). It is never requested from Drive; another device is told to choose the file too. A copy in service keys is in the IndexedDB `shift` store under `<audio id>:k<schedule code>`, one shifted copy per song.
