@@ -60,6 +60,66 @@ function synth(sr, seconds, bpm, chords) {
   await t('Nashville does not change when transposed', () => eq(tr('| E | C#m | A | B |', { songKey: 'E', key: 'Ab', nash: true }), '| 1 | 6m | 4 | 5 |'));
   await t('slash chord B/D# +1 -> C/E', () => eq(tr('| B/D# |', { songKey: 'E', key: 'F' }), '| C/E |'));
   await t('slash chord in Nashville', () => eq(tr('| B/D# |', { songKey: 'E', key: 'E', nash: true }), '| 5/7 |'));
+  await t('slash bass is spelled by the chord, not the key', () => {
+    ['E/G#', 'F#/A#', 'A7/C#', 'B/D#', 'Cm/Eb', 'C/Bb', 'D/C', 'E7/D', 'C#7/E#', 'Db/F', 'Gb/Bb', 'Ab/C', 'G+/B', 'A/G', 'Bm7/A', 'D/A', 'F#m7/A'].forEach(s => {
+      const c = C.chordRoot(s), fl = /b/.test(s);
+      eq(C.bassName(c.rootName, c.qual, c.bass, !fl), c.bassName, s);
+      eq(C.chordDisplay(s), s.replace(/#/g, '♯').replace(/b(?!5)/g, '♭'), s);
+    });
+    eq([C.chordRoot('C#7/E#').bass, C.chordRoot('B#/Fb').root, C.chordRoot('B#/Fb').bass, C.chordRoot('Cb/E').root], [5, 0, 4, 11]);
+    eq([C.bassName('C', 'dim', 6), C.bassName('C', '', 6), C.bassName('C', 'm7b5', 6), C.bassName('C', 'aug', 8), C.bassName('C', '', 8), C.bassName('C', 'dim7', 9)], ['Gb', 'F#', 'Gb', 'G#', 'Ab', 'A']);
+    eq(C.bassName('G#', '', 0, false), 'B#');
+    eq(C.bassName('D#', '', 7, false), 'G'); // F## would be needed
+    eq([C.chordDisplay('E/Ab'), C.padsFor('F')[1].name], ['E/G♯', 'B♭']); // an older stored spelling
+    eq(C.variantsOf('E/G#')[0], 'E/G#');
+    eq([C.prettyChord('E/Ab'), C.prettyChord('F#/Bb'), C.prettyChord('Bbm7b5/Fb'), C.prettyChord('Ab')], ['E/G♯', 'F♯/A♯', 'B♭m7♭5/F♭', 'A♭']);
+    eq([C.transposeChordSym('E/G#', 0, false), C.transposeChordSym('E/G#', -2, true), C.transposeChordSym('Cm/Eb', 0, false)], ['E/G#', 'D/F#', 'Cm/Eb']);
+    eq([C.transposeChordSym('F#/A#', -2, false), C.transposeChordSym('F#/A#', 1, true), C.transposeChordSym('C#7/E#', 0, false)], ['E/G#', 'G/B', 'C#7/E#']);
+    eq(tr('| E/G# |', { songKey: 'G', key: 'F' }), '| D/F# |');
+    eq(tr('| E/G# |', { songKey: 'G', key: 'G', nash: true }), '| 6/#1 |');
+    eq(C.padsFor('F#')[6].sym, 'F#/A#');
+  });
+  await t('guide chart slash basses, letters and Roman', () => {
+    const g = (s, key, sh, rom) => { const p = C.guideChordParts(s, key, sh, rom); return p[0] + p[1] + p[2]; };
+    eq([g('E/G#', 'G', 0), g('E/G#', 'G', -2), g('E/G#', 'G', 1)], ['E/G♯', 'D/F♯', 'F/A']);
+    eq([g('F#/A#', 'D', 0), g('F#/A#', 'D', -2), g('F#/A#', 'D', 1)], ['F♯/A♯', 'E/G♯', 'G/B']);
+    eq(g('C#7/E#', 'F#', 0), 'C♯7/E♯');
+    eq([g('E/G#', 'G', 0, true), g('F#/A#', 'D', 0, true), g('Cm/Eb', 'G', 0, true), g('B/D#', 'E', 0, true), g('A/C#', 'G', 0, true)], ['VI/♯I', 'III/♯V', 'iv/♭VI', 'V/VII', 'II/♯IV']);
+    eq([g('G#dim', 'C', 0), g('C#°', 'C', 0), g('D#m7b5', 'C', 0), g('Abdim', 'C', 0), g('Ab', 'C', 0)], ['G♯°', 'C♯°', 'D♯ø7', 'G♯°', 'A♭']);
+    eq([g('G#dim', 'C', 0, true), g('C#dim', 'C', 0, true), g('D#dim', 'C', 0, true), g('G#dim/B', 'C', 0, true), g('G#dim/B', 'C', 0)], ['♯v°', '♯i°', '♯ii°', '♯v°/VII', 'G♯°/B']);
+    eq([C.nashSym('E/G#', 'G'), C.nashSym('F#/A#', 'D'), C.nashSym('Cm/Eb', 'G'), C.nashSym('B/D#', 'E'), C.nashSym('A/C#', 'G')], ['VI/♯I', 'III/♯V', 'iv/♭VI', 'V/VII', 'II/♯IV']);
+  });
+  await t('no double sharp or flat: the slash chord takes the other root name', () => {
+    const g = (s, key, sh, rom) => { const p = C.guideChordParts(s, key, sh, rom); return p[0] + p[1] + p[2]; };
+    eq([g('E/G#', 'G', 11), g('F#/A#', 'D', 4), g('Cm/Eb', 'G', 6)], ['E♭/G', 'B♭/D', 'F♯m/A']);
+    eq([C.transposeChordSym('E/G#', 11, false), C.transposeChordSym('A#7/D', 0, false), C.transposeChordSym('Gbm7/A', 0, true)], ['Eb/G', 'Bb7/D', 'F#m7/A']);
+    eq([C.chordDisplay('D#/G'), C.prettyChord('A#/D'), C.prettyChord('Gbm/A')], ['E♭/G', 'B♭/D', 'F♯m/A']);
+    eq([C.transposeChordSym('D#m', 0, false), C.transposeChordSym('A#m', 0, false), C.chordDisplay('D#m'), C.prettyChord('A#m'), C.transposeChordSym('D#', 0, false)], ['D#m', 'A#m', 'D♯m', 'A♯m', 'D#']);
+    eq(tr('| E/G# |', { songKey: 'E', key: 'D#' }), '| Eb/G |');
+  });
+  await t('slash chords in all 12 keys', () => {
+    const list = ['C/E', 'E/G#', 'F#/A#', 'A7/C#', 'Cm/Eb', 'C/Bb', 'D/C', 'G+/B', 'Bm7/A', 'D/A', 'F#m7/A'];
+    // a third in the bass is always two letters above the root
+    const thirdOk = (s) => {
+      const c = C.chordRoot(s.replace(/♯/g, '#').replace(/♭/g, 'b')), iv = (c.bass - c.root + 12) % 12;
+      if (iv === (/^m(?!aj)/.test(c.qual) ? 3 : 4)) eq(c.bassName[0], 'CDEFGAB'[('CDEFGAB'.indexOf(c.rootName[0]) + 2) % 7], s);
+    };
+    list.forEach(s => {
+      const c = C.chordRoot(s);
+      for (let n = 0; n < 12; n++) {
+        [true, false].forEach(fl => {
+          const x = C.transposeChordSym(s, n, fl);
+          eq(C.chordRoot(x).bass, (c.bass + n) % 12, x);
+          thirdOk(x);
+        });
+        ['C', 'D', 'E', 'F', 'G', 'A', 'Bb', 'Eb', 'F#', 'Db'].forEach(key => {
+          const p = C.guideChordParts(s, key, n), x = p[0] + p[2];
+          eq(C.chordRoot(x).bass, (c.bass + n) % 12, x);
+          thirdOk(x);
+        });
+      }
+    });
+  });
   await t('>> modulation shifts too', () => {
     const got = tr('[Bridge] | A | B |\n>> F\n[Chorus] | Bb | C |', { songKey: 'E', key: 'F' }).split('\n');
     eq(got[0], '[Bridge] | Bb | C |');

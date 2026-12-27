@@ -298,7 +298,7 @@ views.learn = function (v) {
     function pick(x) { s.close(); putChord(x); }
     var parts0 = W.chordRoot(sym), flats = W.usesFlats(C.key);
     var bass = parts0 ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (pc) {
-      var name = W.noteName(pc, flats);
+      var name = W.bassName(parts0.rootName, parts0.qual, pc, flats);
       return btn('chip', '/' + W.prettyChord(name), function () { pick(parts0.rootName + parts0.qual + '/' + name); });
     }) : [];
     s = sheet([h('h3', { text: W.prettyChord(sym) }),

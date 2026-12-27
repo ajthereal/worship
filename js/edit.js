@@ -160,11 +160,11 @@ E.setQuality = function (sym, q) {
   else if (minor && (q === '9' || q === '11' || q === '13')) next = 'm' + q;
   if (cur === next) next = minor && q !== 'm7' ? 'm' : '';
   var flats = /b/.test(c.rootName);
-  return c.rootName + next + (c.bass >= 0 ? '/' + W.noteName(c.bass, flats) : '');
+  return c.rootName + next + (c.bass >= 0 ? '/' + W.bassName(c.rootName, next, c.bass, flats) : '');
 };
 E.setBass = function (sym, pc, flats) {
   var c = W.chordRoot(sym); if (!c) return sym;
-  return c.rootName + c.qual + (pc == null || pc < 0 ? '' : '/' + W.noteName(pc, flats));
+  return c.rootName + c.qual + (pc == null || pc < 0 ? '' : '/' + W.bassName(c.rootName, c.qual, pc, flats));
 };
 E.activeQualities = function (sym) {
   var c = W.chordRoot(sym); if (!c) return {};
@@ -186,7 +186,7 @@ E.palette = function (keyStr) {
   if (!minor) out.push(W.noteName(k.root + 10, flats));
   var tonic = W.noteName(k.root, flats) + (minor ? 'm' : '');
   out = out.slice(0, 7);
-  out.push(tonic + '/' + W.noteName(k.root + (minor ? 3 : 4), flats));
+  out.push(tonic + '/' + W.bassName(W.noteName(k.root, flats), minor ? 'm' : '', k.root + (minor ? 3 : 4), flats));
   return out.map(function (c) { return { sym: c, roman: W.romanFor(c, keyStr) }; });
 };
 

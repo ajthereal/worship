@@ -458,8 +458,8 @@ WS.viewTranscribe = function (v) {
     Synth.unlock(); Synth.chord(Synth.chordMidis(next, 52));
   }
   function bassPicker(sym) {
-    var flats = W.usesFlats(keyNow()), s2;
-    var grid = h('div', { class: 'pal' }, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (pc) { return h('button', { type: 'button', text: W.noteName(pc, flats), onclick: function () { s2.close(); op(function () { E.setChord(T.sheet, T.sel, T.cell, E.setBass(sym, pc, flats)); }); } }); }));
+    var flats = W.usesFlats(keyNow()), s2, c = W.chordRoot(sym);
+    var grid = h('div', { class: 'pal' }, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(function (pc) { return h('button', { type: 'button', text: c ? W.bassName(c.rootName, c.qual, pc, flats) : W.noteName(pc, flats), onclick: function () { s2.close(); op(function () { E.setChord(T.sheet, T.sel, T.cell, E.setBass(sym, pc, flats)); }); } }); }));
     s2 = sheet([h('h3', { text: 'Bass note' }), grid, h('button', { class: 'btn block', text: 'No bass note', onclick: function () { s2.close(); op(function () { E.setChord(T.sheet, T.sel, T.cell, E.setBass(sym, -1, flats)); }); } })]);
   }
   function setBand(k) { op(function () { E.setBand(T.sheet, T.sel, T.cell, k); }); }

@@ -69,6 +69,37 @@ function parseChord(tok) {
   return { push: !!m[1], root: noteIndex(m[2]), qual: m[3] || '', bass: m[4] ? noteIndex(m[4]) : -1, hit: !!m[5], raw: tok };
 }
 
+// A slash bass is a note of its own chord: E/G#, F#/A#, Cm/Eb, whatever the key.
+var LETTERS = 'CDEFGAB', LETTER_PC = [0, 2, 4, 5, 7, 9, 11];
+var BASS_STEP = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6]; // letters above the root, by semitones above it
+function bassSteps(iv, qual) {
+  if (iv === 6 && /dim|°|ø|b5/.test(qual)) return 4;
+  if (iv === 8 && /aug|\+|#5/.test(qual)) return 4;
+  return BASS_STEP[iv];
+}
+// pc on a given letter (0 = C): '', '#' or 'b' after it, null when that needs a double sharp or flat
+function onLetter(l, pc) {
+  var a = mod12(pc - LETTER_PC[l] + 6) - 6;
+  return Math.abs(a) > 1 ? null : LETTERS.charAt(l) + (a < 0 ? 'b' : a > 0 ? '#' : '');
+}
+// ASCII names in and out. `flats` only picks the plain spelling used instead of a double sharp or flat.
+function cleanBass(rootName, qual, bassPc) {
+  return onLetter((LETTERS.indexOf(rootName.charAt(0)) + bassSteps(mod12(bassPc - noteIndex(rootName)), qual || '')) % 7, bassPc);
+}
+function bassName(rootName, qual, bassPc, flats) { return cleanBass(rootName, qual, bassPc) || noteName(bassPc, flats); }
+// [root, bass] of a slash chord. If the bass would need a double sharp or flat, the root takes its other name: D#/G is Eb/G.
+function slashNames(rootName, qual, bassPc, flats) {
+  var bass = cleanBass(rootName, qual, bassPc);
+  if (bass) return [rootName, bass];
+  var other = noteName(noteIndex(rootName), rootName.charAt(1) !== 'b'), alt = cleanBass(other, qual, bassPc);
+  return alt ? [other, alt] : [rootName, noteName(bassPc, flats)];
+}
+// The bass as a scale degree (1 to 7 plus '#' or 'b'), counted from the root's degree the same way; null on a double.
+function bassDegree(rootDeg, iv, qual, bassFromTonic) {
+  var d = (rootDeg + bassSteps(iv, qual)) % 7, a = mod12(bassFromTonic - LETTER_PC[d] + 6) - 6;
+  return Math.abs(a) > 1 ? null : { n: d + 1, acc: a < 0 ? 'b' : a > 0 ? '#' : '' };
+}
+
 var DEG_MAJOR = { 0: '1', 2: '2', 4: '3', 5: '4', 7: '5', 9: '6', 11: '7' };
 var DEG_CHROM = { 1: 'b2', 3: 'b3', 6: '#4', 8: 'b6', 10: 'b7' };
 function degree(pc, refRoot) {
@@ -81,9 +112,11 @@ function chordText(c, o) {
   if (c.nc) return 'N.C.';
   var s;
   if (o.nash) {
-    s = degree(c.root, o.ref) + c.qual + (c.bass >= 0 ? '/' + degree(c.bass, o.ref) : '');
+    var r = degree(c.root, o.ref), bd = c.bass >= 0 ? bassDegree(r.slice(-1) - 1, mod12(c.bass - c.root), c.qual, c.bass - o.ref) : null;
+    s = r + c.qual + (c.bass >= 0 ? '/' + (bd ? bd.acc + bd.n : degree(c.bass, o.ref)) : '');
   } else {
-    s = noteName(c.root + o.shift, o.flats) + c.qual + (c.bass >= 0 ? '/' + noteName(c.bass + o.shift, o.flats) : '');
+    var rn = noteName(c.root + o.shift, o.flats), sl = c.bass >= 0 ? slashNames(rn, c.qual, c.bass + o.shift, o.flats) : null;
+    s = sl ? sl[0] + c.qual + '/' + sl[1] : rn + c.qual;
   }
   return s;
 }
@@ -1118,7 +1151,8 @@ function transposeChordSym(s, semis, flats) {
   s = normChordSym(s);
   var c = chordRoot(s);
   if (!c) return s;
-  return noteName(c.root + semis, flats) + c.qual + (c.bass >= 0 ? '/' + noteName(c.bass + semis, flats) : '');
+  var r = noteName(c.root + semis, flats), sl = c.bass >= 0 ? slashNames(r, c.qual, c.bass + semis, flats) : null;
+  return sl ? sl[0] + c.qual + '/' + sl[1] : r + c.qual;
 }
 // Pieces for drawing: root letter, accidental glyph, inline minor, superscript text, bass.
 function chordParts(s, o) {
@@ -1134,8 +1168,10 @@ function chordParts(s, o) {
   var tri = o.triangle !== false;
   q = q.replace(/^maj/, tri ? 'Δ' : 'maj').replace(/^M(?=\d)/, tri ? 'Δ' : 'maj');
   q = q.replace(/dim/g, '°').replace(/b(\d)/g, '♭$1').replace(/#(\d)/g, '♯$1').replace(/^\+/, '+');
-  var bass = c.bassName ? c.bassName.charAt(0) : '', bassAcc = c.bassName ? c.bassName.slice(1).replace('#', '♯').replace('b', '♭') : '';
-  return { nc: false, root: c.rootName.charAt(0), acc: c.rootName.slice(1).replace('#', '♯').replace('b', '♭'), minor: minor, sup: q, bass: bass, bassAcc: bassAcc };
+  var sl = c.bassName ? slashNames(c.rootName, c.qual, c.bass, /b/.test(c.bassName)) : null; // also respells an older stored E/Ab
+  var rn = sl ? sl[0] : c.rootName, bn = sl ? sl[1] : '';
+  var bass = bn.charAt(0), bassAcc = bn.slice(1).replace('#', '♯').replace('b', '♭');
+  return { nc: false, root: rn.charAt(0), acc: rn.slice(1).replace('#', '♯').replace('b', '♭'), minor: minor, sup: q, bass: bass, bassAcc: bassAcc };
 }
 function chordDisplay(s, o) {
   var p = chordParts(s, o);
@@ -1149,10 +1185,11 @@ function nashParts(s, keyStr, o) {
   var p = chordParts(s, o), c = chordRoot(s), k = parseKey(keyStr);
   if (p.nc || !c || !k) return p;
   var ref = relMajorRoot(k.root, k.minor);
+  var bd = c.bass >= 0 ? bassDegree(degree(c.root, ref).slice(-1) - 1, mod12(c.bass - c.root), c.qual, c.bass - ref) : null;
   p.root = numeral(c.root, ref); p.acc = ''; p.bassAcc = '';
   if (p.minor || /^[°ø]/.test(p.sup)) p.root = p.root.replace(/[IV]+$/, function (x) { return x.toLowerCase(); });
   p.minor = '';
-  p.bass = c.bass >= 0 ? numeral(c.bass, ref) : '';
+  p.bass = c.bass < 0 ? '' : bd ? bd.acc.replace('b', '♭').replace('#', '♯') + NUMERAL[bd.n] : numeral(c.bass, ref);
   p.sup = p.sup.replace(/^Maj/, (o && o.triangle === false) ? 'maj' : 'Δ').replace(/^aug/, '+');
   return p;
 }
@@ -1492,7 +1529,9 @@ function chartToSheet(chart, songKey, time, tempo) {
       for (var u = 0; u < ti.units; u += ti.bu) bar.ev.push({ at: u, d: ti.bu, k: 's' });
       cs.forEach(function (c, ci) {
         var beat = Math.min(slots - 1, Math.floor(ci * slots / cnt)), at = beat * ti.bu;
-        var sym = c.nc ? 'N.C.' : noteName(c.root, usesFlats(curKey)) + c.qual + (c.bass >= 0 ? '/' + noteName(c.bass, usesFlats(curKey)) : '');
+        var rn = c.nc ? '' : noteName(c.root, usesFlats(curKey));
+        var sl = !c.nc && c.bass >= 0 ? slashNames(rn, c.qual, c.bass, usesFlats(curKey)) : null;
+        var sym = c.nc ? 'N.C.' : sl ? sl[0] + c.qual + '/' + sl[1] : rn + c.qual;
         if (c.push && at > 0) {
           bar.ch.push({ at: at - 1, c: sym });
           var prev = bar.ev.filter(function (e) { return e.at + e.d === at; })[0];
@@ -1695,7 +1734,10 @@ function parseBundle(buf) {
 }
 
 /* ---------- chart model for Learn and Stage: blocks, song map, lift ---------- */
-function prettyChord(x) { return String(x || '').replace(/#/g, '♯').replace(/([A-G])b/g, '$1♭').replace(/b(\d)/g, '♭$1'); }
+function prettyChord(x) { // also shows an older stored E/Ab as E/G#
+  var s = String(x || '').replace(/^([A-G][#b]?)([^\/]*)\/([A-G][#b]?)(?![#b])/, function (all, r, q, b) { var sl = slashNames(r, q, noteIndex(b), /b/.test(b)); return sl[0] + q + '/' + sl[1]; });
+  return s.replace(/#/g, '♯').replace(/([A-G])b/g, '$1♭').replace(/b(\d)/g, '♭$1');
+}
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 function chordSig(sheet, from, to) {
   var out = [];
@@ -1904,7 +1946,8 @@ function padsFor(key) {
   var k = parseKey(key) || parseKey('C'), root = relMajorRoot(k.root, k.minor), flats = usesFlats(key);
   return PAD_DEFS.map(function (p) {
     var fl = flats || p[0] === '♭7';
-    var sym = noteName(root + p[1], fl) + p[2] + (p[3] >= 0 ? '/' + noteName(root + p[3], flats) : '');
+    var rn = noteName(root + p[1], fl);
+    var sym = rn + p[2] + (p[3] >= 0 ? '/' + bassName(rn, p[2], root + p[3], flats) : '');
     return { n: p[0], label: nashSym(sym, key), sym: sym, name: prettyChord(sym) };
   });
 }
@@ -1913,7 +1956,7 @@ function variantsOf(sym) {
   var c = chordRoot(sym); if (!c) return [];
   var r = c.rootName, minor = /^(m|min|-)(?!aj)/.test(c.qual);
   var list = minor ? ['m', 'm7', 'm9', 'madd9', 'm7b5', 'dim'] : ['', 'maj7', '7', '9', 'sus', 'sus2', '7sus', 'add9', '2', '6', 'dim', 'aug'];
-  return list.map(function (q) { return r + q + (c.bass >= 0 ? '/' + noteName(c.bass, /b/.test(r)) : ''); });
+  return list.map(function (q) { return r + q + (c.bass >= 0 ? '/' + bassName(r, q, c.bass, /b/.test(r)) : ''); });
 }
 
 /* ---------- guide: the Practice and Stage chart of a lead sheet that has `guide` ---------- */
@@ -1997,7 +2040,7 @@ function guideSchedule(S) {
   return S.reduce(function (a, s, k) { if (!a.length || a[a.length - 1][1] !== s.audio) a.push([k ? Math.round(s.at * 1000) / 1000 : 0, s.audio]); return a; }, []);
 }
 
-var LETTERS = 'CDEFGAB', LETTER_PC = [0, 2, 4, 5, 7, 9, 11], DEG_LETTER = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+var DEG_LETTER = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
 var ROM12 = ['I', '♭II', 'II', '♭III', 'III', 'IV', '♯IV', 'V', '♭VI', 'VI', '♭VII', 'VII'];
 // One note, `shift` semitones up from the chart key. Letters are spelled by scale degree, so F♯ gets E♯ and D♭ gets C♭.
 function guideNote(pc, recKey, shift, roman) {
@@ -2014,9 +2057,24 @@ function guideChordParts(sym, recKey, shift, roman, o) {
   if (s === 'N.C.') return ['N.C.', '', ''];
   if (!isChordSym(s) || !chordRoot(s)) return [String(sym), '', ''];
   var c = chordRoot(s), p = chordParts(s, o), root = guideNote(c.root, recKey, shift, roman), sup = p.sup.replace(/^aug/, '+');
+  var key = parseKey(recKey) || parseKey('C'), ref = relMajorRoot(key.root, key.minor), g = mod12(c.root - ref);
+  var deg = DEG_LETTER[g], tonic = mod12(ref + shift), keyLetter = LETTERS.indexOf(guideKeyName(tonic, false).charAt(0));
+  // a diminished chord on 1, 3 or 8 is a raised degree: G♯° in C, not A♭°
+  if ((g === 1 || g === 3 || g === 8) && /dim|°|ø|m7\(?b5/.test(c.qual)) {
+    var up = onLetter((keyLetter + deg - 1) % 7, c.root + shift);
+    if (roman || up) { deg--; root = roman ? '♯' + ROM12[g - 1] : prettyChord(up); }
+  }
+  var bass = '';
+  if (c.bass >= 0 && roman) {
+    var bd = bassDegree(deg, mod12(c.bass - c.root), c.qual, c.bass - ref);
+    bass = '/' + (bd ? bd.acc.replace('b', '♭').replace('#', '♯') + NUMERAL[bd.n] : guideNote(c.bass, recKey, shift, roman));
+  } else if (c.bass >= 0) {
+    var sl = slashNames(root.replace('♯', '#').replace('♭', 'b'), c.qual, c.bass + shift, flatsForRoot(tonic, false));
+    root = prettyChord(sl[0]); bass = '/' + prettyChord(sl[1]);
+  }
   if (roman) { if (p.minor || /^[°ø]/.test(sup)) root = root.replace(/[IV]+$/, function (x) { return x.toLowerCase(); }); }
   else root += p.minor;
-  return [root, sup, c.bass >= 0 ? '/' + guideNote(c.bass, recKey, shift, roman) : ''];
+  return [root, sup, bass];
 }
 // "walk B – C" and "bass B – A – G♯" move with the key
 function guideCue(text, recKey, shift, roman) {
@@ -2311,7 +2369,7 @@ var api = {
   padsFor: padsFor, variantsOf: variantsOf, unitSec: unitSec, quantizeTap: quantizeTap, tapPut: tapPut, blockTaps: blockTaps, commitTaps: commitTaps,
   hitsToEvents: hitsToEvents, hasHits: hasHits, SRC_LABEL: SRC_LABEL, sourceOf: sourceOf, nextAction: nextAction, keyboardTranspose: keyboardTranspose, snapRate: snapRate,
   SHARP: SHARP, FLAT: FLAT, SONG_COLS: SONG_COLS, SET_COLS: SET_COLS,
-  parseKey: parseKey, usesFlats: usesFlats, flatsForRoot: flatsForRoot, keyLabel: keyLabel, noteName: noteName,
+  parseKey: parseKey, usesFlats: usesFlats, flatsForRoot: flatsForRoot, keyLabel: keyLabel, noteName: noteName, bassName: bassName,
   transposeKeyName: transposeKeyName, semitoneShift: semitoneShift,
   parseChord: parseChord, parseChart: parseChart, layoutChart: layoutChart, formatLayout: formatLayout,
   transposeChartText: transposeChartText, roadmap: roadmap, sectionNames: sectionNames, diatonicChords: diatonicChords,
